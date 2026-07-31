@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "grep -qE '\"file_path\"[[:space:]]*:[[:space:]]*\"[^\"]*\\.env(\\.local)?\"' && printf '%s' '{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"⛔ .env에는 API 키가 들어갑니다. 한 번 커밋되면 이력에 남아 키를 폐기·재발급해야 합니다. .env.example을 편집하세요.\"}}' || true",
+            "statusMessage": ".env 보호 검사"
+          },
+          {
+            "type": "command",
+            "command": "grep -qE '\"file_path\"[[:space:]]*:[[:space:]]*\"[^\"]*[/\\\\]+shared[/\\\\]+' && printf '%s' '{\"systemMessage\":\"⚠️ shared/ 수정 — 3인 공통 계약입니다. 팀에 공지하고 작게 잘라 즉시 푸시하세요. (개발문서/07 §3.1)\"}' || true",
+            "statusMessage": "shared/ 소유권 확인"
+          }
+        ]
+      }
+    ]
+  }
+}
