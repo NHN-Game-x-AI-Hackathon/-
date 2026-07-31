@@ -99,6 +99,19 @@ system: [{ type: "text", text: FORGE_PROMPT, cache_control: { type: "ephemeral" 
 
 ---
 
+## Claude Code 팀 설정 (`.claude/`)
+
+| 항목 | 동작 |
+|---|---|
+| 훅 — `.env` 보호 | `.env` / `.env.local` 쓰기를 **차단**. `.env.example`만 편집 가능 |
+| 훅 — `shared/` 경고 | `shared/` 수정 시 팀 공지 알림 (차단은 안 함) |
+| 스킬 — `/commit` | 팀 커밋 규칙대로 커밋 (브랜치 확인·시크릿 검사·논리 단위 분할) |
+| 스킬 — `/daily` | 저녁 통합 점검 (남은 일수·오늘 커밋·빌드·실행 확인) |
+
+`settings.json`과 `skills/`는 팀 공용이라 커밋한다. 개인 설정은 `settings.local.json`(gitignore됨)에.
+
+---
+
 ## 개발 명령
 
 ```bash
