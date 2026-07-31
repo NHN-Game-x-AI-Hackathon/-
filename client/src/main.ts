@@ -1,0 +1,29 @@
+import Phaser from 'phaser';
+import { BootScene } from './scenes/BootScene';
+import { StageScene } from './scenes/StageScene';
+
+/**
+ * 진입점. 씬 등록만 한다 — 씬 내부 로직은 각 파일에서.
+ * 소유: P3 (개발문서/02 §3)
+ */
+const config: Phaser.Types.Core.GameConfig = {
+  type: Phaser.AUTO,
+  parent: 'game-canvas',
+  backgroundColor: '#1a1613',
+  scale: {
+    mode: Phaser.Scale.RESIZE,
+    autoCenter: Phaser.Scale.CENTER_BOTH,
+    width: '100%',
+    height: '100%',
+  },
+  physics: {
+    default: 'arcade',
+    arcade: {
+      gravity: { x: 0, y: 1400 },
+      debug: false,
+    },
+  },
+  scene: [BootScene, StageScene],
+};
+
+new Phaser.Game(config);

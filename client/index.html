@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>SinSakKyo</title>
+    <style>
+      :root { color-scheme: dark; }
+      * { box-sizing: border-box; }
+      html, body {
+        margin: 0; padding: 0; height: 100%;
+        background: #12100e; color: #e8e3da;
+        font-family: 'Pretendard', 'Malgun Gothic', system-ui, sans-serif;
+        overflow: hidden;
+      }
+      #app { position: relative; width: 100vw; height: 100vh; }
+      #game-canvas { position: absolute; inset: 0; }
+      /* UI는 Phaser가 아니라 HTML 오버레이로 만든다 (개발문서/01 §2.2) */
+      #ui-overlay {
+        position: absolute; inset: 0;
+        display: none;
+        background: rgba(10, 8, 6, 0.86);
+        backdrop-filter: blur(3px);
+        z-index: 10;
+        padding: 24px;
+        overflow: auto;
+      }
+      #ui-overlay.open { display: block; }
+    </style>
+  </head>
+  <body>
+    <div id="app">
+      <div id="game-canvas"></div>
+      <div id="ui-overlay" role="dialog" aria-modal="true"></div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
