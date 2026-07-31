@@ -1,0 +1,72 @@
+import type { AuthResponse, ForgeRequest, ForgeResponse, MeResponse } from '@shared/types';
+import { auth } from '../state/storage';
+
+/**
+ * 서버 호출 래퍼. 소유: P3
+ * 명세: 개발문서/04_API명세.md
+ *
+ * 경로는 항상 상대(`/api/...`)로 둔다.
+ * 개발에서는 vite proxy가, 운영에서는 nginx가 각각 백엔드로 넘긴다.
+ */
+
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    readonly messageKo: string,
+  ) {
+    super(`${code}: ${messageKo}`);
+  }
+}
+
+const TIMEOUT_DEFAULT = 3000;
+/** 조합은 LLM을 타므로 길다. 그리고 멱등하지 않아 재시도 금지 */
+const TIMEOUT_FORGE = 8000;
+
+async function request<T>(
+  path: string,
+  init: RequestInit = {},
+  timeoutMs = TIMEOUT_DEFAULT,
+): Promise<T> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+
+  const headers = new Headers(init.headers);
+  headers.set('Content-Type', 'application/json; charset=utf-8');
+  const token = auth.getToken();
+  if (token) headers.set('Authorization', `Bearer ${token}`);
+
+  try {
+    const res = await fetch(path, { ...init, headers, signal: ctrl.signal });
+    const body = await res.json().catch(() => null);
+
+    if (!res.ok) {
+      const e = body?.error;
+      throw new ApiError(
+        res.status,
+        e?.code ?? 'UNKNOWN',
+        e?.messageKo ?? '서버와 통신하지 못했습니다.',
+      );
+    }
+    return body as T;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export const api = {
+  /** 닉네임으로 계정 생성 + 토큰 발급 */
+  signUp: (nick: string) =>
+    request<AuthResponse>('/api/auth', { method: 'POST', body: JSON.stringify({ nick }) }),
+
+  /** 저장된 토큰으로 자동 복귀. 토큰이 없거나 만료면 401 */
+  me: () => request<MeResponse>('/api/me'),
+
+  /** ⚠️ 멱등하지 않다. 타임아웃이 나도 절대 자동 재시도하지 말 것 */
+  forge: (req: ForgeRequest) =>
+    request<ForgeResponse>(
+      '/api/forge',
+      { method: 'POST', body: JSON.stringify(req) },
+      TIMEOUT_FORGE,
+    ),
+};

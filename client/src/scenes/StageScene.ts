@@ -11,9 +11,14 @@ export class StageScene extends Phaser.Scene {
   private player!: Phaser.Types.Physics.Arcade.SpriteWithDynamicBody;
   private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
   private hud!: Phaser.GameObjects.Text;
+  private nick = '';
 
   constructor() {
     super('Stage');
+  }
+
+  init(data: { nick?: string }): void {
+    this.nick = data?.nick ?? '이름 없음';
   }
 
   create(): void {
@@ -41,7 +46,7 @@ export class StageScene extends Phaser.Scene {
       .text(16, 16, '', { fontSize: '14px', color: '#e8e3da', lineSpacing: 4 })
       .setScrollFactor(0);
     this.hud.setText([
-      'SinSakKyo — 스캐폴딩 동작 확인',
+      `${this.nick} — 접속됨`,
       `기본 ATK ${PLAYER_BASE.atk} + 기본검 ${STARTER_WEAPON_ATK} = ${atk}   (@shared 로드 OK)`,
       '← → 이동 · ↑ 점프',
       '',

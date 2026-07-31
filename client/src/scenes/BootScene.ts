@@ -22,7 +22,7 @@ export class BootScene extends Phaser.Scene {
     this.makeRect('px-ground', 64, 16, 0x3a332b);
     this.makeRect('px-mob', 24, 24, 0xa05a4a);
 
-    this.scene.start('Stage');
+    this.scene.start('Title');
   }
 
   /** 단색 사각형 텍스처를 만든다 (에셋 없이 개발을 시작하기 위한 임시 수단) */

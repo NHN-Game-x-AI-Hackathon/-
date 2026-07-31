@@ -222,3 +222,30 @@ export interface ApiError {
     messageKo: string;
   };
 }
+
+// ── 인증 ─────────────────────────────────────
+// 비밀번호 없음. 닉네임 → 서버가 토큰 발급 → 클라가 localStorage 보관.
+// 심사 요건("링크 클릭만으로 플레이")상 로그인 벽을 두지 않는다.
+
+export const NICK_MIN = 1;
+export const NICK_MAX = 12;
+
+export interface AuthRequest {
+  /** 태그 없는 순수 닉네임. 서버가 #0412 같은 4자리 태그를 붙인다 */
+  nick: string;
+}
+
+export interface AuthResponse {
+  /** "무성#0412" — 태그 포함 전체 식별자 */
+  nick: string;
+  /** Bearer 토큰. localStorage에 보관하고 이후 요청 헤더에 싣는다 */
+  token: string;
+  profile: PlayerProfile;
+  /** 이번 요청으로 계정이 새로 만들어졌는가 */
+  created: boolean;
+}
+
+export interface MeResponse {
+  nick: string;
+  profile: PlayerProfile;
+}

@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { BootScene } from './scenes/BootScene';
 import { StageScene } from './scenes/StageScene';
+import { TitleScene } from './scenes/TitleScene';
 
 /**
  * 진입점. 씬 등록만 한다 — 씬 내부 로직은 각 파일에서.
@@ -23,7 +24,7 @@ const config: Phaser.Types.Core.GameConfig = {
       debug: false,
     },
   },
-  scene: [BootScene, StageScene],
+  scene: [BootScene, TitleScene, StageScene],
 };
 
 new Phaser.Game(config);

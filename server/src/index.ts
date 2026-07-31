@@ -2,6 +2,8 @@ import 'dotenv/config';
 import { FORGE_SCROLL_SLOTS, FORGE_SLOTS } from '@shared/constants';
 import type { ForgeRequest, ForgeResponse } from '@shared/types';
 import Fastify from 'fastify';
+import { getDb } from './db/index';
+import { authRoutes } from './routes/auth';
 
 /**
  * API 서버. 소유: P2 (개발문서/02 §3)
@@ -11,7 +13,12 @@ import Fastify from 'fastify';
  */
 const app = Fastify({ logger: { level: process.env.LOG_LEVEL ?? 'info' } });
 
+// DB는 첫 요청 전에 열어 스키마를 보장한다
+getDb();
+
 app.get('/health', async () => ({ ok: true, ts: new Date().toISOString() }));
+
+await app.register(authRoutes);
 
 /**
  * POST /api/forge — 조합
