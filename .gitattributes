@@ -1,0 +1,21 @@
+# 줄바꿈을 저장소에서 LF로 통일한다.
+# 3인이 Windows/macOS/Linux를 섞어 쓰면 줄바꿈만 바뀐 가짜 diff가 계속 생긴다.
+* text=auto eol=lf
+
+# 바이너리 — 변환 금지
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.mp3 binary
+*.ogg binary
+*.wav binary
+*.pdf binary
+*.pptx binary
+*.docx binary
+*.db binary
+*.pem binary
+
+# 리뷰 시 diff에서 접어둘 것
+package-lock.json linguist-generated=true -diff
