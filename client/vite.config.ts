@@ -1,13 +1,15 @@
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
-import tsconfigPaths from 'vite-tsconfig-paths';
 
 const root = fileURLToPath(new URL('.', import.meta.url));
 
 export default defineConfig({
   root,
-  // 저장소 루트의 tsconfig.json paths(@shared/*)를 해석한다
-  plugins: [tsconfigPaths({ root: fileURLToPath(new URL('..', import.meta.url)) })],
+  resolve: {
+    // 저장소 루트 tsconfig.json의 paths(@shared/*)를 해석한다.
+    // Vite 8부터 네이티브 지원 — vite-tsconfig-paths 플러그인이 필요 없다.
+    tsconfigPaths: true,
+  },
   server: {
     port: 5173,
     open: true,
