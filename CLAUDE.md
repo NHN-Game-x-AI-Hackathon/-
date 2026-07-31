@@ -47,7 +47,7 @@
 ```
 클라이언트  Phaser 3 + TypeScript + Vite     (UI는 Phaser가 아니라 HTML 오버레이)
 서버        Node.js + Fastify 5 + TypeScript
-DB          SQLite (better-sqlite3, WAL)
+DB          SQLite (node:sqlite 내장, WAL) — 네이티브 빌드 없음
 LLM         @anthropic-ai/sdk · claude-sonnet-5
 공유        shared/ (타입·상수·시뮬레이터)
 도구        Biome (lint+format) · Vitest (시뮬만) · tsx
