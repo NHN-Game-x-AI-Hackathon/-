@@ -22,7 +22,10 @@ export class StageScene extends Phaser.Scene {
     // 바닥
     const ground = this.physics.add.staticGroup();
     for (let x = 0; x < width + 64; x += 64) {
-      ground.create(x, height - 40, 'px-ground').setOrigin(0, 0).refreshBody();
+      ground
+        .create(x, height - 40, 'px-ground')
+        .setOrigin(0, 0)
+        .refreshBody();
     }
 
     // 플레이어

@@ -54,13 +54,7 @@ export const ZERO_STATS: Stats = {
 // ── 옵션(어픽스) ───────────────────────────────
 // 원소 속성·상성 개념은 없다. 기계적 효과만 다룬다.
 
-export type Trigger =
-  | 'on_hit'
-  | 'on_crit'
-  | 'on_kill'
-  | 'on_dodge'
-  | 'on_damaged'
-  | 'on_hp_below';
+export type Trigger = 'on_hit' | 'on_crit' | 'on_kill' | 'on_dodge' | 'on_damaged' | 'on_hp_below';
 
 export type ConditionType = 'hp_ratio' | 'enemy_count' | 'combo_count';
 

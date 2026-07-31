@@ -23,7 +23,10 @@ app.post<{ Body: ForgeRequest }>('/api/forge', async (req, reply) => {
   // 결정적 사전 필터 — LLM을 부르기 전에 막을 수 있는 것은 여기서 막는다
   if (slots.length < 1 || slots.length > FORGE_SLOTS) {
     return reply.code(400).send({
-      error: { code: 'TOO_MANY_SLOTS', messageKo: `재료는 1~${FORGE_SLOTS}개까지 넣을 수 있습니다.` },
+      error: {
+        code: 'TOO_MANY_SLOTS',
+        messageKo: `재료는 1~${FORGE_SLOTS}개까지 넣을 수 있습니다.`,
+      },
     });
   }
   if (scrolls.length > FORGE_SCROLL_SLOTS) {
@@ -33,7 +36,10 @@ app.post<{ Body: ForgeRequest }>('/api/forge', async (req, reply) => {
   }
   if (new Set(scrolls).size !== scrolls.length) {
     return reply.code(400).send({
-      error: { code: 'DUPLICATE_SCROLL', messageKo: '같은 종류의 주문서는 하나만 넣을 수 있습니다.' },
+      error: {
+        code: 'DUPLICATE_SCROLL',
+        messageKo: '같은 종류의 주문서는 하나만 넣을 수 있습니다.',
+      },
     });
   }
 
