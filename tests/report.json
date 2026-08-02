@@ -1,0 +1,873 @@
+{
+  "config": {
+    "argv": [
+      "C:\\Program Files\\nodejs\\node.exe",
+      "C:\\Users\\SSAFY\\Desktop\\2학기\\코치\\NHN헤커톤\\SinSakKyo\\node_modules\\@playwright\\test\\cli.js",
+      "test"
+    ],
+    "configFile": "C:\\Users\\SSAFY\\Desktop\\2학기\\코치\\NHN헤커톤\\SinSakKyo\\playwright.config.ts",
+    "rootDir": "C:/Users/SSAFY/Desktop/2학기/코치/NHN헤커톤/SinSakKyo/tests/e2e",
+    "failOnFlakyTests": false,
+    "forbidOnly": false,
+    "fullyParallel": false,
+    "globalSetup": null,
+    "globalTeardown": null,
+    "globalTimeout": 0,
+    "grep": {},
+    "grepInvert": null,
+    "maxFailures": 0,
+    "metadata": {
+      "actualWorkers": 1
+    },
+    "preserveOutput": "always",
+    "projects": [
+      {
+        "outputDir": "C:/Users/SSAFY/Desktop/2학기/코치/NHN헤커톤/SinSakKyo/test-results",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "id": "chromium",
+        "name": "chromium",
+        "testDir": "C:/Users/SSAFY/Desktop/2학기/코치/NHN헤커톤/SinSakKyo/tests/e2e",
+        "testIgnore": [],
+        "testMatch": [
+          "**/*.@(spec|test).?(c|m)[jt]s?(x)"
+        ],
+        "timeout": 30000
+      }
+    ],
+    "quiet": false,
+    "reporter": [
+      [
+        "list",
+        null
+      ],
+      [
+        "json",
+        {
+          "outputFile": "tests/report.json"
+        }
+      ]
+    ],
+    "reportSlowTests": {
+      "max": 5,
+      "threshold": 300000
+    },
+    "shard": null,
+    "tags": [],
+    "updateSnapshots": "missing",
+    "updateSourceMethod": "patch",
+    "version": "1.62.1",
+    "workers": 1,
+    "webServer": {
+      "command": "npm run dev",
+      "url": "http://localhost:5173",
+      "reuseExistingServer": true,
+      "timeout": 120000,
+      "stdout": "ignore",
+      "stderr": "pipe"
+    }
+  },
+  "suites": [
+    {
+      "title": "game.spec.ts",
+      "file": "game.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [],
+      "suites": [
+        {
+          "title": "A. 부팅·인증",
+          "file": "game.spec.ts",
+          "line": 21,
+          "column": 6,
+          "specs": [
+            {
+              "title": "[A1][A2] 에러 없이 로드되고 타이틀이 뜬다",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 2659,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-08-02T23:30:10.391Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "8b1bb1493a64c9fc3ab6-22e8f6ab707d1cee2d33",
+              "file": "game.spec.ts",
+              "line": 22,
+              "column": 3
+            },
+            {
+              "title": "[A3][A4][A5] 닉네임 입력 → 계정 생성 → 토큰 저장",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 1354,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-08-02T23:30:13.187Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "8b1bb1493a64c9fc3ab6-7d67380a0709f8203f96",
+              "file": "game.spec.ts",
+              "line": 29,
+              "column": 3
+            },
+            {
+              "title": "[A6] 새로고침 시 타이틀을 건너뛴다",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 6278,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-08-02T23:30:14.550Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "8b1bb1493a64c9fc3ab6-5ca7f851bdc030d6c95a",
+              "file": "game.spec.ts",
+              "line": 39,
+              "column": 3
+            },
+            {
+              "title": "[A7] 잘못된 닉네임을 거부한다",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 3775,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-08-02T23:30:20.835Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "8b1bb1493a64c9fc3ab6-09cd5045e12e5d3f9f54",
+              "file": "game.spec.ts",
+              "line": 47,
+              "column": 3
+            }
+          ]
+        },
+        {
+          "title": "B. 화면 전환",
+          "file": "game.spec.ts",
+          "line": 58,
+          "column": 6,
+          "specs": [
+            {
+              "title": "[B1][B2] 로그인 → 로비 → 전투까지 실제로 이어진다",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 3308,
+                      "errors": [],
+                      "stdout": [
+                        {
+                          "text": "진입 후 활성 씬: [\"Stage\"]\n"
+                        }
+                      ],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-08-02T23:30:24.620Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "8b1bb1493a64c9fc3ab6-b4bfb220ecc3686d32d7",
+              "file": "game.spec.ts",
+              "line": 59,
+              "column": 3
+            },
+            {
+              "title": "[B7] 전투 진입 후 오버레이가 닫혀 캔버스를 만질 수 있다",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 3524,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-08-02T23:30:27.940Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "8b1bb1493a64c9fc3ab6-b227eafd5ba15bcd973b",
+              "file": "game.spec.ts",
+              "line": 65,
+              "column": 3
+            }
+          ]
+        },
+        {
+          "title": "C. 인게임 ★핵심",
+          "file": "game.spec.ts",
+          "line": 72,
+          "column": 6,
+          "specs": [
+            {
+              "title": "[C1] 화면에 실제로 무언가 그려진다 (스크린샷 근거)",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 6606,
+                      "errors": [],
+                      "stdout": [
+                        {
+                          "text": "렌더러=WEBGL · 스크린샷 23097바이트 · 단색추정=false\n"
+                        }
+                      ],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-08-02T23:30:31.477Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "8b1bb1493a64c9fc3ab6-7107791d55f15e5477da",
+              "file": "game.spec.ts",
+              "line": 73,
+              "column": 3
+            },
+            {
+              "title": "[C3] 화면이 스스로 움직인다 (몹 AI 근거)",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 7296,
+                      "errors": [],
+                      "stdout": [
+                        {
+                          "text": "2.5초간 화면 변화율: 100.00%\n"
+                        }
+                      ],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-08-02T23:30:38.096Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "8b1bb1493a64c9fc3ab6-e87d7d292f4e19a50fa1",
+              "file": "game.spec.ts",
+              "line": 82,
+              "column": 3
+            },
+            {
+              "title": "[C6][C7] 공격 입력이 화면을 바꾼다",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 7283,
+                      "errors": [],
+                      "stdout": [
+                        {
+                          "text": "공격 전 23108바이트 → 후 23089바이트, 변화=true\n"
+                        }
+                      ],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-08-02T23:30:45.403Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "8b1bb1493a64c9fc3ab6-c1d044b9f24a5b4e0692",
+              "file": "game.spec.ts",
+              "line": 89,
+              "column": 3
+            },
+            {
+              "title": "[C16] 이동하면 화면이 스크롤된다",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 7042,
+                      "errors": [],
+                      "stdout": [
+                        {
+                          "text": "이동 전 23108바이트 → 후 27296바이트, 변화=true\n"
+                        }
+                      ],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-08-02T23:30:52.697Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "8b1bb1493a64c9fc3ab6-05c733649ea3f531df1d",
+              "file": "game.spec.ts",
+              "line": 102,
+              "column": 3
+            },
+            {
+              "title": "[I5] 플레이 중 콘솔 에러가 없다",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 7800,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-08-02T23:30:59.751Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "8b1bb1493a64c9fc3ab6-5daa25b17391ae3bdce7",
+              "file": "game.spec.ts",
+              "line": 114,
+              "column": 3
+            }
+          ]
+        },
+        {
+          "title": "D. 대장간 · E. 인벤토리 (인게임 접근)",
+          "file": "game.spec.ts",
+          "line": 126,
+          "column": 6,
+          "specs": [
+            {
+              "title": "[E1] 전투 중 I 키로 인벤토리가 열린다",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 5267,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-08-02T23:31:07.564Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "8b1bb1493a64c9fc3ab6-dd6e4d88dc278c6e1a89",
+              "file": "game.spec.ts",
+              "line": 127,
+              "column": 3
+            },
+            {
+              "title": "[D1] 전투 중 F 키로 대장간이 열린다",
+              "ok": false,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "failed",
+                      "duration": 5562,
+                      "error": {
+                        "message": "Error: 인게임 대장간 미구현\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32mtrue\u001b[39m\nReceived: \u001b[31mfalse\u001b[39m",
+                        "stack": "Error: 인게임 대장간 미구현\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32mtrue\u001b[39m\nReceived: \u001b[31mfalse\u001b[39m\n    at C:\\Users\\SSAFY\\Desktop\\2학기\\코치\\NHN헤커톤\\SinSakKyo\\tests\\e2e\\game.spec.ts:146:70",
+                        "location": {
+                          "file": "C:\\Users\\SSAFY\\Desktop\\2학기\\코치\\NHN헤커톤\\SinSakKyo\\tests\\e2e\\game.spec.ts",
+                          "column": 70,
+                          "line": 146
+                        },
+                        "snippet": "\u001b[0m \u001b[90m 144 |\u001b[39m     })\u001b[33m;\u001b[39m\n \u001b[90m 145 |\u001b[39m     console\u001b[33m.\u001b[39mlog(\u001b[32m'F 키 결과:'\u001b[39m\u001b[33m,\u001b[39m \u001b[33mJSON\u001b[39m\u001b[33m.\u001b[39mstringify(info))\u001b[33m;\u001b[39m\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 146 |\u001b[39m     expect(info\u001b[33m.\u001b[39mopen \u001b[33m&&\u001b[39m \u001b[35m/대장간|벼리기|조합/\u001b[39m\u001b[33m.\u001b[39mtest(info\u001b[33m.\u001b[39mtext)\u001b[33m,\u001b[39m \u001b[32m'인게임 대장간 미구현'\u001b[39m)\u001b[33m.\u001b[39mtoBe(\u001b[36mtrue\u001b[39m)\u001b[33m;\u001b[39m\n \u001b[90m     |\u001b[39m                                                                      \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 147 |\u001b[39m   })\u001b[33m;\u001b[39m\n \u001b[90m 148 |\u001b[39m\n \u001b[90m 149 |\u001b[39m   test(\u001b[32m'[G3] 인벤토리 화면 밀도'\u001b[39m\u001b[33m,\u001b[39m \u001b[36masync\u001b[39m ({ page }) \u001b[33m=>\u001b[39m {\u001b[0m"
+                      },
+                      "errors": [
+                        {
+                          "location": {
+                            "file": "C:\\Users\\SSAFY\\Desktop\\2학기\\코치\\NHN헤커톤\\SinSakKyo\\tests\\e2e\\game.spec.ts",
+                            "column": 70,
+                            "line": 146
+                          },
+                          "message": "Error: 인게임 대장간 미구현\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32mtrue\u001b[39m\nReceived: \u001b[31mfalse\u001b[39m\n\n  144 |     });\n  145 |     console.log('F 키 결과:', JSON.stringify(info));\n> 146 |     expect(info.open && /대장간|벼리기|조합/.test(info.text), '인게임 대장간 미구현').toBe(true);\n      |                                                                      ^\n  147 |   });\n  148 |\n  149 |   test('[G3] 인벤토리 화면 밀도', async ({ page }) => {\n    at C:\\Users\\SSAFY\\Desktop\\2학기\\코치\\NHN헤커톤\\SinSakKyo\\tests\\e2e\\game.spec.ts:146:70"
+                        }
+                      ],
+                      "stdout": [
+                        {
+                          "text": "F 키 결과: {\"open\":false,\"text\":\"\"}\n"
+                        }
+                      ],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-08-02T23:31:12.851Z",
+                      "annotations": [],
+                      "attachments": [
+                        {
+                          "name": "screenshot",
+                          "contentType": "image/png",
+                          "path": "C:\\Users\\SSAFY\\Desktop\\2학기\\코치\\NHN헤커톤\\SinSakKyo\\test-results\\game-D-대장간-·-E-인벤토리-인게임-접근-D1-전투-중-F-키로-대장간이-열린다-chromium\\test-failed-1.png"
+                        },
+                        {
+                          "name": "error-context",
+                          "contentType": "text/markdown",
+                          "path": "C:\\Users\\SSAFY\\Desktop\\2학기\\코치\\NHN헤커톤\\SinSakKyo\\test-results\\game-D-대장간-·-E-인벤토리-인게임-접근-D1-전투-중-F-키로-대장간이-열린다-chromium\\error-context.md"
+                        },
+                        {
+                          "name": "trace",
+                          "contentType": "application/zip",
+                          "path": "C:\\Users\\SSAFY\\Desktop\\2학기\\코치\\NHN헤커톤\\SinSakKyo\\test-results\\game-D-대장간-·-E-인벤토리-인게임-접근-D1-전투-중-F-키로-대장간이-열린다-chromium\\trace.zip"
+                        }
+                      ],
+                      "errorLocation": {
+                        "file": "C:\\Users\\SSAFY\\Desktop\\2학기\\코치\\NHN헤커톤\\SinSakKyo\\tests\\e2e\\game.spec.ts",
+                        "column": 70,
+                        "line": 146
+                      }
+                    }
+                  ],
+                  "status": "unexpected"
+                }
+              ],
+              "id": "8b1bb1493a64c9fc3ab6-41de7a0368e28f5810eb",
+              "file": "game.spec.ts",
+              "line": 134,
+              "column": 3
+            },
+            {
+              "title": "[G3] 인벤토리 화면 밀도",
+              "ok": false,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 1,
+                      "parallelIndex": 0,
+                      "status": "failed",
+                      "duration": 5666,
+                      "error": {
+                        "message": "Error: 버튼 5개 (하드룰 ≤3)\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBeLessThanOrEqual\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nExpected: <= \u001b[32m3\u001b[39m\nReceived:    \u001b[31m5\u001b[39m",
+                        "stack": "Error: 버튼 5개 (하드룰 ≤3)\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBeLessThanOrEqual\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nExpected: <= \u001b[32m3\u001b[39m\nReceived:    \u001b[31m5\u001b[39m\n    at C:\\Users\\SSAFY\\Desktop\\2학기\\코치\\NHN헤커톤\\SinSakKyo\\tests\\e2e\\game.spec.ts:158:54",
+                        "location": {
+                          "file": "C:\\Users\\SSAFY\\Desktop\\2학기\\코치\\NHN헤커톤\\SinSakKyo\\tests\\e2e\\game.spec.ts",
+                          "column": 54,
+                          "line": 158
+                        },
+                        "snippet": "\u001b[0m \u001b[90m 156 |\u001b[39m     \u001b[36mif\u001b[39m (d) {\n \u001b[90m 157 |\u001b[39m       expect(d\u001b[33m.\u001b[39mpanels\u001b[33m,\u001b[39m \u001b[32m`패널 ${d.panels}개 (하드룰 ≤2)`\u001b[39m)\u001b[33m.\u001b[39mtoBeLessThanOrEqual(\u001b[35m2\u001b[39m)\u001b[33m;\u001b[39m\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 158 |\u001b[39m       expect(d\u001b[33m.\u001b[39mbuttons\u001b[33m,\u001b[39m \u001b[32m`버튼 ${d.buttons}개 (하드룰 ≤3)`\u001b[39m)\u001b[33m.\u001b[39mtoBeLessThanOrEqual(\u001b[35m3\u001b[39m)\u001b[33m;\u001b[39m\n \u001b[90m     |\u001b[39m                                                      \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 159 |\u001b[39m     }\n \u001b[90m 160 |\u001b[39m   })\u001b[33m;\u001b[39m\n \u001b[90m 161 |\u001b[39m\u001b[0m"
+                      },
+                      "errors": [
+                        {
+                          "location": {
+                            "file": "C:\\Users\\SSAFY\\Desktop\\2학기\\코치\\NHN헤커톤\\SinSakKyo\\tests\\e2e\\game.spec.ts",
+                            "column": 54,
+                            "line": 158
+                          },
+                          "message": "Error: 버튼 5개 (하드룰 ≤3)\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBeLessThanOrEqual\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nExpected: <= \u001b[32m3\u001b[39m\nReceived:    \u001b[31m5\u001b[39m\n\n  156 |     if (d) {\n  157 |       expect(d.panels, `패널 ${d.panels}개 (하드룰 ≤2)`).toBeLessThanOrEqual(2);\n> 158 |       expect(d.buttons, `버튼 ${d.buttons}개 (하드룰 ≤3)`).toBeLessThanOrEqual(3);\n      |                                                      ^\n  159 |     }\n  160 |   });\n  161 |\n    at C:\\Users\\SSAFY\\Desktop\\2학기\\코치\\NHN헤커톤\\SinSakKyo\\tests\\e2e\\game.spec.ts:158:54"
+                        }
+                      ],
+                      "stdout": [
+                        {
+                          "text": "인벤토리 밀도: {\"panels\":1,\"sections\":2,\"buttons\":5,\"inputs\":4,\"text\":2576}\n"
+                        }
+                      ],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-08-02T23:31:20.780Z",
+                      "annotations": [],
+                      "attachments": [
+                        {
+                          "name": "screenshot",
+                          "contentType": "image/png",
+                          "path": "C:\\Users\\SSAFY\\Desktop\\2학기\\코치\\NHN헤커톤\\SinSakKyo\\test-results\\game-D-대장간-·-E-인벤토리-인게임-접근-G3-인벤토리-화면-밀도-chromium\\test-failed-1.png"
+                        },
+                        {
+                          "name": "error-context",
+                          "contentType": "text/markdown",
+                          "path": "C:\\Users\\SSAFY\\Desktop\\2학기\\코치\\NHN헤커톤\\SinSakKyo\\test-results\\game-D-대장간-·-E-인벤토리-인게임-접근-G3-인벤토리-화면-밀도-chromium\\error-context.md"
+                        },
+                        {
+                          "name": "trace",
+                          "contentType": "application/zip",
+                          "path": "C:\\Users\\SSAFY\\Desktop\\2학기\\코치\\NHN헤커톤\\SinSakKyo\\test-results\\game-D-대장간-·-E-인벤토리-인게임-접근-G3-인벤토리-화면-밀도-chromium\\trace.zip"
+                        }
+                      ],
+                      "errorLocation": {
+                        "file": "C:\\Users\\SSAFY\\Desktop\\2학기\\코치\\NHN헤커톤\\SinSakKyo\\tests\\e2e\\game.spec.ts",
+                        "column": 54,
+                        "line": 158
+                      }
+                    }
+                  ],
+                  "status": "unexpected"
+                }
+              ],
+              "id": "8b1bb1493a64c9fc3ab6-1eb26f366c72f32ecefb",
+              "file": "game.spec.ts",
+              "line": 149,
+              "column": 3
+            },
+            {
+              "title": "[G1] 로비 화면 밀도",
+              "ok": false,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 2,
+                      "parallelIndex": 0,
+                      "status": "failed",
+                      "duration": 1858,
+                      "error": {
+                        "message": "Error: 버튼 10개 (하드룰 ≤3)\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBeLessThanOrEqual\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nExpected: <= \u001b[32m3\u001b[39m\nReceived:    \u001b[31m10\u001b[39m",
+                        "stack": "Error: 버튼 10개 (하드룰 ≤3)\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBeLessThanOrEqual\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nExpected: <= \u001b[32m3\u001b[39m\nReceived:    \u001b[31m10\u001b[39m\n    at C:\\Users\\SSAFY\\Desktop\\2학기\\코치\\NHN헤커톤\\SinSakKyo\\tests\\e2e\\game.spec.ts:170:54",
+                        "location": {
+                          "file": "C:\\Users\\SSAFY\\Desktop\\2학기\\코치\\NHN헤커톤\\SinSakKyo\\tests\\e2e\\game.spec.ts",
+                          "column": 54,
+                          "line": 170
+                        },
+                        "snippet": "\u001b[0m \u001b[90m 168 |\u001b[39m     \u001b[36mif\u001b[39m (d) {\n \u001b[90m 169 |\u001b[39m       expect(d\u001b[33m.\u001b[39mpanels\u001b[33m,\u001b[39m \u001b[32m`패널 ${d.panels}개 (하드룰 ≤2)`\u001b[39m)\u001b[33m.\u001b[39mtoBeLessThanOrEqual(\u001b[35m2\u001b[39m)\u001b[33m;\u001b[39m\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 170 |\u001b[39m       expect(d\u001b[33m.\u001b[39mbuttons\u001b[33m,\u001b[39m \u001b[32m`버튼 ${d.buttons}개 (하드룰 ≤3)`\u001b[39m)\u001b[33m.\u001b[39mtoBeLessThanOrEqual(\u001b[35m3\u001b[39m)\u001b[33m;\u001b[39m\n \u001b[90m     |\u001b[39m                                                      \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 171 |\u001b[39m     }\n \u001b[90m 172 |\u001b[39m   })\u001b[33m;\u001b[39m\n \u001b[90m 173 |\u001b[39m })\u001b[33m;\u001b[39m\u001b[0m"
+                      },
+                      "errors": [
+                        {
+                          "location": {
+                            "file": "C:\\Users\\SSAFY\\Desktop\\2학기\\코치\\NHN헤커톤\\SinSakKyo\\tests\\e2e\\game.spec.ts",
+                            "column": 54,
+                            "line": 170
+                          },
+                          "message": "Error: 버튼 10개 (하드룰 ≤3)\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBeLessThanOrEqual\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nExpected: <= \u001b[32m3\u001b[39m\nReceived:    \u001b[31m10\u001b[39m\n\n  168 |     if (d) {\n  169 |       expect(d.panels, `패널 ${d.panels}개 (하드룰 ≤2)`).toBeLessThanOrEqual(2);\n> 170 |       expect(d.buttons, `버튼 ${d.buttons}개 (하드룰 ≤3)`).toBeLessThanOrEqual(3);\n      |                                                      ^\n  171 |     }\n  172 |   });\n  173 | });\n    at C:\\Users\\SSAFY\\Desktop\\2학기\\코치\\NHN헤커톤\\SinSakKyo\\tests\\e2e\\game.spec.ts:170:54"
+                        }
+                      ],
+                      "stdout": [
+                        {
+                          "text": "로비 밀도: {\"panels\":1,\"sections\":4,\"buttons\":10,\"inputs\":0,\"text\":5378}\n"
+                        }
+                      ],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-08-02T23:31:27.690Z",
+                      "annotations": [],
+                      "attachments": [
+                        {
+                          "name": "screenshot",
+                          "contentType": "image/png",
+                          "path": "C:\\Users\\SSAFY\\Desktop\\2학기\\코치\\NHN헤커톤\\SinSakKyo\\test-results\\game-D-대장간-·-E-인벤토리-인게임-접근-G1-로비-화면-밀도-chromium\\test-failed-1.png"
+                        },
+                        {
+                          "name": "error-context",
+                          "contentType": "text/markdown",
+                          "path": "C:\\Users\\SSAFY\\Desktop\\2학기\\코치\\NHN헤커톤\\SinSakKyo\\test-results\\game-D-대장간-·-E-인벤토리-인게임-접근-G1-로비-화면-밀도-chromium\\error-context.md"
+                        },
+                        {
+                          "name": "trace",
+                          "contentType": "application/zip",
+                          "path": "C:\\Users\\SSAFY\\Desktop\\2학기\\코치\\NHN헤커톤\\SinSakKyo\\test-results\\game-D-대장간-·-E-인벤토리-인게임-접근-G1-로비-화면-밀도-chromium\\trace.zip"
+                        }
+                      ],
+                      "errorLocation": {
+                        "file": "C:\\Users\\SSAFY\\Desktop\\2학기\\코치\\NHN헤커톤\\SinSakKyo\\tests\\e2e\\game.spec.ts",
+                        "column": 54,
+                        "line": 170
+                      }
+                    }
+                  ],
+                  "status": "unexpected"
+                }
+              ],
+              "id": "8b1bb1493a64c9fc3ab6-fc176f4f7ea81623f38e",
+              "file": "game.spec.ts",
+              "line": 162,
+              "column": 3
+            }
+          ]
+        },
+        {
+          "title": "E. 아바타 착용",
+          "file": "game.spec.ts",
+          "line": 175,
+          "column": 6,
+          "specs": [
+            {
+              "title": "[E7][E11] 인벤토리에서 착용 액션이 존재한다",
+              "ok": false,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 3,
+                      "parallelIndex": 0,
+                      "status": "failed",
+                      "duration": 5719,
+                      "error": {
+                        "message": "Error: 착용 버튼(data-act=equip)이 하나도 없다\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBeGreaterThan\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nExpected: > \u001b[32m0\u001b[39m\nReceived:   \u001b[31m0\u001b[39m",
+                        "stack": "Error: 착용 버튼(data-act=equip)이 하나도 없다\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBeGreaterThan\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nExpected: > \u001b[32m0\u001b[39m\nReceived:   \u001b[31m0\u001b[39m\n    at C:\\Users\\SSAFY\\Desktop\\2학기\\코치\\NHN헤커톤\\SinSakKyo\\tests\\e2e\\game.spec.ts:190:58",
+                        "location": {
+                          "file": "C:\\Users\\SSAFY\\Desktop\\2학기\\코치\\NHN헤커톤\\SinSakKyo\\tests\\e2e\\game.spec.ts",
+                          "column": 58,
+                          "line": 190
+                        },
+                        "snippet": "\u001b[0m \u001b[90m 188 |\u001b[39m     })\u001b[33m;\u001b[39m\n \u001b[90m 189 |\u001b[39m     console\u001b[33m.\u001b[39mlog(\u001b[32m'착용 UI:'\u001b[39m\u001b[33m,\u001b[39m \u001b[33mJSON\u001b[39m\u001b[33m.\u001b[39mstringify(found))\u001b[33m;\u001b[39m\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 190 |\u001b[39m     expect(found\u001b[33m.\u001b[39mequip\u001b[33m,\u001b[39m \u001b[32m'착용 버튼(data-act=equip)이 하나도 없다'\u001b[39m)\u001b[33m.\u001b[39mtoBeGreaterThan(\u001b[35m0\u001b[39m)\u001b[33m;\u001b[39m\n \u001b[90m     |\u001b[39m                                                          \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 191 |\u001b[39m   })\u001b[33m;\u001b[39m\n \u001b[90m 192 |\u001b[39m })\u001b[33m;\u001b[39m\n \u001b[90m 193 |\u001b[39m\u001b[0m"
+                      },
+                      "errors": [
+                        {
+                          "location": {
+                            "file": "C:\\Users\\SSAFY\\Desktop\\2학기\\코치\\NHN헤커톤\\SinSakKyo\\tests\\e2e\\game.spec.ts",
+                            "column": 58,
+                            "line": 190
+                          },
+                          "message": "Error: 착용 버튼(data-act=equip)이 하나도 없다\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBeGreaterThan\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nExpected: > \u001b[32m0\u001b[39m\nReceived:   \u001b[31m0\u001b[39m\n\n  188 |     });\n  189 |     console.log('착용 UI:', JSON.stringify(found));\n> 190 |     expect(found.equip, '착용 버튼(data-act=equip)이 하나도 없다').toBeGreaterThan(0);\n      |                                                          ^\n  191 |   });\n  192 | });\n  193 |\n    at C:\\Users\\SSAFY\\Desktop\\2학기\\코치\\NHN헤커톤\\SinSakKyo\\tests\\e2e\\game.spec.ts:190:58"
+                        }
+                      ],
+                      "stdout": [
+                        {
+                          "text": "착용 UI: {\"equip\":0,\"avatarTab\":true}\n"
+                        }
+                      ],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-08-02T23:31:30.758Z",
+                      "annotations": [],
+                      "attachments": [
+                        {
+                          "name": "screenshot",
+                          "contentType": "image/png",
+                          "path": "C:\\Users\\SSAFY\\Desktop\\2학기\\코치\\NHN헤커톤\\SinSakKyo\\test-results\\game-E-아바타-착용-E7-E11-인벤토리에서-착용-액션이-존재한다-chromium\\test-failed-1.png"
+                        },
+                        {
+                          "name": "error-context",
+                          "contentType": "text/markdown",
+                          "path": "C:\\Users\\SSAFY\\Desktop\\2학기\\코치\\NHN헤커톤\\SinSakKyo\\test-results\\game-E-아바타-착용-E7-E11-인벤토리에서-착용-액션이-존재한다-chromium\\error-context.md"
+                        },
+                        {
+                          "name": "trace",
+                          "contentType": "application/zip",
+                          "path": "C:\\Users\\SSAFY\\Desktop\\2학기\\코치\\NHN헤커톤\\SinSakKyo\\test-results\\game-E-아바타-착용-E7-E11-인벤토리에서-착용-액션이-존재한다-chromium\\trace.zip"
+                        }
+                      ],
+                      "errorLocation": {
+                        "file": "C:\\Users\\SSAFY\\Desktop\\2학기\\코치\\NHN헤커톤\\SinSakKyo\\tests\\e2e\\game.spec.ts",
+                        "column": 58,
+                        "line": 190
+                      }
+                    }
+                  ],
+                  "status": "unexpected"
+                }
+              ],
+              "id": "8b1bb1493a64c9fc3ab6-d4f2297aa63db0bde6b1",
+              "file": "game.spec.ts",
+              "line": 176,
+              "column": 3
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": {
+    "startTime": "2026-08-02T23:30:07.750Z",
+    "duration": 90994.755,
+    "expected": 12,
+    "skipped": 0,
+    "unexpected": 4,
+    "flaky": 0
+  }
+}

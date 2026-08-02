@@ -1,75 +1,1102 @@
-import { MOVE_SPEED_PX, PLAYER_BASE, STARTER_WEAPON_ATK } from '@shared/constants';
-import Phaser from 'phaser';
-
 /**
  * 전투 본체. 소유: P1 (개발문서/02 §3)
  *
- * ⚠️ 지금은 "스택이 돌아간다"를 증명하는 최소 골격이다.
- *    이동·점프만 있고 공격·대시·몹 AI·보스는 없다. P1이 채운다.
+ * ── 이 씬이 책임지는 것 ────────────────────────────────────────────────
+ * 조립이다. 몹(MobSpawner)·판정(WeaponAttack)·연출(Effects)·HUD 는 각각
+ * 다른 파일이 이미 만들었고, 여기서는 그것들을 하나의 "플레이"로 묶는다.
+ *
+ *   입력 → WeaponAttack.tryAttack → 'hit' → Effects
+ *   MobSpawner → 'mob-damage' / 'mob-death' / 'stage-cleared' → 이 씬
+ *
+ * ── 첫 30초 계약 (GDD §4.3 온보딩 압축 구간) ────────────────────────────
+ * 스폰 시작점을 플레이어 바로 앞(320px)에 두고 MobSpawner 의 선행 활성
+ * 거리(760px)를 그대로 쓴다. 그래서 씬이 열리자마자 몹이 보이고,
+ * 한 번 때리면 숫자·스파크·정지가 같이 터지고, 죽으면 재료가 떨어진다.
+ *
+ * ── 화면을 복잡하게 만들지 않는다 ───────────────────────────────────────
+ * 상시 표시는 HUD 4개(체력·잔여·진행도·드랍)뿐이다. 조작 안내는 6초 뒤
+ * 사라지고, 결과 카드는 클리어/사망 순간에만 뜬다.
  */
+
+import {
+  BOSS_DROP_COUNT,
+  DASH_COOLDOWN_MS,
+  DASH_DISTANCE_PX,
+  DASH_IFRAMES,
+  DROP_RATE,
+  DROP_TIER_TABLE,
+  HIT_IFRAME_MS,
+  MOVE_SPEED_PX,
+  PLAYER_BASE,
+  SESSION_CAP_MS,
+  STARTER_WEAPON_ATK,
+  TIER_COLOR,
+  TIERS,
+  stageScale,
+} from '@shared/constants';
+import { addStats, statsToPoints } from '@shared/formula';
+import { type ArmorSlot, type Difficulty, type Stats, type Tier, type WeaponClass, ZERO_STATS } from '@shared/types';
+import Phaser from 'phaser';
+import { type HitInfo, type SwingInfo, WeaponAttack } from '../combat/Attack';
+import type { Mob, MobKind } from '../entities/Mob';
+import {
+  BOSS_STAGE_NO,
+  MobSpawner,
+  bossMultipliers,
+  stageMultipliers,
+} from '../entities/MobSpawner';
+import { Effects } from '../render/Effects';
+import { hud } from '../ui/Hud';
+import { overlay } from '../ui/Overlay';
+import type { ItemView } from '../ui/components';
+import { MOCK_ITEMS } from '../ui/mockData';
+import { closeInventory, openInventory } from '../ui/screens/Inventory';
+
+// ── 스테이지 정의 (GDD §5.4) ──────────────────────
+// width 는 "몹 사이 간격 100~130px" 이 되도록 몹 수에서 역산한 값이다.
+// 넓히면 걷기만 하는 구간이 생기고, 좁히면 난전이 되어 몹이 안 보인다.
+
+interface StageDef {
+  no: number;
+  name: string;
+  width: number;
+}
+
+const STAGES: readonly StageDef[] = [
+  { no: 1, name: '1-1 무너진 작업장', width: 3200 },
+  { no: 2, name: '1-2 녹슨 회랑', width: 4200 },
+  { no: 3, name: '1-3 붕괴한 용광로', width: 4800 },
+  { no: BOSS_STAGE_NO, name: '보스방 · 녹슨 망치 골렘', width: 1900 },
+];
+
+const ARMOR_SLOTS: readonly ArmorSlot[] = ['helm', 'chest', 'legs'];
+
+// ── 플레이어 튜닝 (GDD §5.1-5.2) ──────────────────
+
+const JUMP_VELOCITY = 640;
+const DASH_MS = 160;
+const DASH_SPEED = (DASH_DISTANCE_PX / DASH_MS) * 1000;
+const ATTACK_MOVE_SCALE = 0.35;
+/** 지면 타일 높이. TileSprite 로 깔므로 2의 거듭제곱이어야 한다 */
+const GROUND_BAND = 128;
+/** 시차 배경 타일 한 변 */
+const PARALLAX_TILE = 256;
+const PLAYER_START_X = 140;
+
+/** 재료는 장비보다 훨씬 자주 떨어진다 — GDD §4.3 "1-1 클리어 시 재료 5~7개" */
+const MATERIAL_RATE = 0.35;
+const PICKUP_RADIUS = 34;
+const MAGNET_RADIUS = 96;
+
+const GATE_W = 84;
+const GATE_H = 132;
+
+// ── 씬 사이로 실려다니는 런 상태 ──────────────────
+
+interface Gear {
+  weapon: ItemView | null;
+  helm: ItemView | null;
+  chest: ItemView | null;
+  legs: ItemView | null;
+}
+
+export interface StageEnter {
+  nick?: string;
+  episodeId?: number;
+  difficulty?: Difficulty;
+  stageIndex?: number;
+  stageClearCount?: number;
+  runStartedAt?: number;
+  materials?: number;
+  hp?: number;
+  gear?: Gear;
+  collected?: ItemView[];
+  visits?: Record<number, number>;
+  weaponClass?: WeaponClass;
+}
+
+interface MobDeathEvent {
+  kind: MobKind;
+  label: string;
+  tier: 'normal' | 'sub' | 'elite' | 'boss';
+  dropTier: Tier | null;
+  x: number;
+  y: number;
+}
+
+interface MobDamageEvent {
+  amount: number;
+  sourceX: number;
+  kind: MobKind;
+}
+
+interface BurstEvent {
+  x: number;
+  y: number;
+  radius: number;
+  kind: string;
+}
+
+interface Keys {
+  A: Phaser.Input.Keyboard.Key;
+  D: Phaser.Input.Keyboard.Key;
+  W: Phaser.Input.Keyboard.Key;
+  J: Phaser.Input.Keyboard.Key;
+  K: Phaser.Input.Keyboard.Key;
+  R: Phaser.Input.Keyboard.Key;
+  SPACE: Phaser.Input.Keyboard.Key;
+  SHIFT: Phaser.Input.Keyboard.Key;
+  ENTER: Phaser.Input.Keyboard.Key;
+}
+
+type Mode = 'play' | 'dead' | 'complete';
+
+// ── 배경 텍스처 (코드로 그린다. 외부 이미지 금지) ──
+
+function seeded(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function bake(
+  scene: Phaser.Scene,
+  key: string,
+  w: number,
+  h: number,
+  draw: (g: Phaser.GameObjects.Graphics) => void,
+): void {
+  if (scene.textures.exists(key)) return;
+  const g = scene.add.graphics();
+  draw(g);
+  g.generateTexture(key, w, h);
+  g.destroy();
+}
+
+/**
+ * 배경 3층 + 지면.
+ * 단색 배경은 "화면이 정지해 있다"는 인상을 준다. 시차 두 겹만 있어도
+ * 같은 이동속도가 훨씬 빠르게 느껴진다 — 인게임 체감의 절반은 여기서 나온다.
+ */
+function bakeBackdrop(scene: Phaser.Scene): void {
+  // 하늘 — 위는 그을음, 아래는 용광로 잔열
+  bake(scene, 'bg-sky', 8, 256, (g) => {
+    const top = Phaser.Display.Color.HexStringToColor('#0d0b09');
+    const bottom = Phaser.Display.Color.HexStringToColor('#2a1a12');
+    for (let i = 0; i < 64; i++) {
+      const t = i / 63;
+      const c = Phaser.Display.Color.Interpolate.ColorWithColor(top, bottom, 1, t);
+      g.fillStyle(Phaser.Display.Color.GetColor(c.r, c.g, c.b), 1);
+      g.fillRect(0, i * 4, 8, 5);
+    }
+    // 지평선 잔열 — 여기 한 줄이 "지하 대장간"이라는 장소감을 만든다
+    g.fillStyle(0xb33a08, 0.22);
+    g.fillRect(0, 214, 8, 42);
+  });
+
+  // ⚠ 아래 셋은 TileSprite 로 쓴다. Phaser 는 비-2의거듭제곱 텍스처를 POT 캔버스로
+  //   늘려 복사하므로, 크기를 2의 거듭제곱으로 맞추지 않으면 그림이 찌그러진다.
+
+  // 원경 — 굴뚝과 무너진 지붕. 거의 실루엣만
+  bake(scene, 'bg-far', PARALLAX_TILE, PARALLAX_TILE, (g) => {
+    const rnd = seeded(20260731);
+    const base = PARALLAX_TILE;
+    g.fillStyle(0x191512, 1);
+    for (let x = 4; x < base - 20; x += 17 + Math.floor(rnd() * 15)) {
+      const hh = 46 + rnd() * 104;
+      const ww = 12 + rnd() * 17;
+      g.fillRect(x, base - hh, ww, hh);
+      if (rnd() > 0.55) g.fillRect(x + ww * 0.25, base - hh - 16, ww * 0.5, 16);
+    }
+    g.fillStyle(0x120f0d, 1);
+    g.fillRect(0, base - 26, base, 26);
+  });
+
+  // 중경 — 아치와 기둥. 창문 몇 개만 달군 쇠 색으로 남긴다
+  bake(scene, 'bg-mid', PARALLAX_TILE, PARALLAX_TILE, (g) => {
+    const rnd = seeded(77712);
+    const base = PARALLAX_TILE;
+    for (let x = 0; x < base; x += 64) {
+      const hh = 120 + rnd() * 74;
+      g.fillStyle(0x241d17, 1);
+      g.fillRect(x + 8, base - hh, 34, hh);
+      g.fillStyle(0x1b1512, 1);
+      g.fillRect(x + 8, base - hh, 34, 10);
+      g.fillStyle(0x241d17, 1);
+      g.fillRect(x + 42, base - hh + 6, 18, 12);
+      if (rnd() > 0.45) {
+        // 살아 있는 창문 — 이 몇 점이 배경을 "폐허"가 아니라 "가동 중인 폐허"로 만든다
+        g.fillStyle(0xb33a08, 0.5);
+        g.fillRect(x + 18, base - hh + 34, 14, 20);
+      }
+    }
+    g.fillStyle(0x1a1512, 1);
+    g.fillRect(0, base - 16, base, 16);
+  });
+
+  // 지면 — 위 2px 만 밝다. 그 띠 한 줄이 착지 지점을 읽게 해준다
+  bake(scene, 'stage-ground', 64, GROUND_BAND, (g) => {
+    const rnd = seeded(31337);
+    g.fillStyle(0x1d1815, 1);
+    g.fillRect(0, 0, 64, GROUND_BAND);
+    g.fillStyle(0x3a322a, 1);
+    g.fillRect(0, 0, 64, 6);
+    g.fillStyle(0x5a4e3d, 1);
+    g.fillRect(0, 0, 64, 2);
+    for (let i = 0; i < 34; i++) {
+      const x = rnd() * 64;
+      const y = 8 + rnd() * (GROUND_BAND - 12);
+      g.fillStyle(rnd() > 0.5 ? 0x272019 : 0x151110, 1);
+      g.fillRect(x, y, 2 + rnd() * 5, 2);
+    }
+    g.lineStyle(1, 0x120f0d, 1);
+    g.lineBetween(0, 0, 0, GROUND_BAND);
+  });
+
+  // 드랍 구슬 — 등급색으로 틴트해서 쓴다
+  bake(scene, 'drop-orb', 16, 16, (g) => {
+    g.fillStyle(0x000000, 0.55);
+    g.fillCircle(8, 8, 7);
+    g.fillStyle(0xffffff, 1);
+    g.fillPoints(
+      [
+        new Phaser.Geom.Point(8, 1),
+        new Phaser.Geom.Point(14, 8),
+        new Phaser.Geom.Point(8, 15),
+        new Phaser.Geom.Point(2, 8),
+      ],
+      true,
+      true,
+    );
+    g.fillStyle(0xfff3dc, 1);
+    g.fillRect(7, 5, 2, 4);
+  });
+}
+
+// ── 씬 ────────────────────────────────────────
+
 export class StageScene extends Phaser.Scene {
-  private player!: Phaser.Types.Physics.Arcade.SpriteWithDynamicBody;
-  private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
-  private hud!: Phaser.GameObjects.Text;
+  // 런 상태 (스테이지 사이로 실려다닌다)
   private nick = '';
+  private difficulty: Difficulty = 'normal';
+  private stageIndex = 0;
+  private stageClearCount = 0;
+  private runStartedAt = 0;
+  private materials = 0;
+  private visits: Record<number, number> = {};
+  private gear: Gear = { weapon: null, helm: null, chest: null, legs: null };
+  private collected: ItemView[] = [];
+  private weaponClass: WeaponClass = 'sword';
+  private carriedHp: number | null = null;
+
+  // 전투 상태
+  private stats: Stats = { ...PLAYER_BASE };
+  private hp = PLAYER_BASE.hp;
+  private hpMax = PLAYER_BASE.hp;
+  private facing: 1 | -1 = 1;
+  private invulnUntil = 0;
+  private dashUntil = 0;
+  private dashReadyAt = 0;
+  private dashing = false;
+  private ghostAt = 0;
+  private stepAt = 0;
+  private stepFrame = 0;
+  private mode: Mode = 'play';
+
+  // 월드
+  private worldW = 3200;
+  private worldH = 720;
+  private groundTop = 0;
+  private gateX = 0;
+  private gateOpen = false;
+  private gateUsed = false;
+
+  private player!: Phaser.Types.Physics.Arcade.SpriteWithDynamicBody;
+  private spawner!: MobSpawner;
+  private attack!: WeaponAttack;
+  private fx!: Effects;
+  private keys!: Keys;
+  private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
+  private gateG!: Phaser.GameObjects.Graphics;
+  private gateLabel!: Phaser.GameObjects.Text;
+  private drops!: Phaser.Physics.Arcade.Group;
+
+  /** 히트박스 보정을 이미 끝낸 몹 (Mob.ts 는 내 담당이 아니라 여기서 앉힌다) */
+  private fitted = new WeakSet<Mob>();
 
   constructor() {
     super('Stage');
   }
 
-  init(data: { nick?: string }): void {
-    this.nick = data?.nick ?? '이름 없음';
+  init(data: StageEnter): void {
+    this.nick = data?.nick ?? this.nick ?? '이름 없음';
+    this.difficulty = data?.difficulty ?? 'normal';
+    this.stageIndex = Phaser.Math.Clamp(data?.stageIndex ?? 0, 0, STAGES.length - 1);
+    this.stageClearCount = data?.stageClearCount ?? 0;
+    this.runStartedAt = data?.runStartedAt ?? Date.now();
+    this.materials = data?.materials ?? 0;
+    this.visits = data?.visits ?? {};
+    this.gear = data?.gear ?? { weapon: null, helm: null, chest: null, legs: null };
+    this.collected = data?.collected ?? [];
+    this.weaponClass = data?.weaponClass ?? this.gear.weapon?.archetype.weaponClass ?? 'sword';
+    this.carriedHp = data?.hp ?? null;
+
+    this.mode = 'play';
+    this.gateOpen = false;
+    this.gateUsed = false;
+    this.dashing = false;
+    this.invulnUntil = 0;
+    this.dashUntil = 0;
+    this.dashReadyAt = 0;
+    this.fitted = new WeakSet<Mob>();
   }
+
+  private get stage(): StageDef {
+    return STAGES[this.stageIndex] as StageDef;
+  }
+
+  private get isBossStage(): boolean {
+    return this.stage.no === BOSS_STAGE_NO;
+  }
+
+  // ── 생성 ────────────────────────────────────
 
   create(): void {
-    const { width, height } = this.scale;
+    bakeBackdrop(this);
 
-    // 바닥
-    const ground = this.physics.add.staticGroup();
-    for (let x = 0; x < width + 64; x += 64) {
-      ground
-        .create(x, height - 40, 'px-ground')
-        .setOrigin(0, 0)
-        .refreshBody();
-    }
+    // ⚠ World.shutdown() 은 isPaused 를 되돌리지 않는다. 사망 화면에서 physics.pause()
+    //   한 채로 restart 하면 다음 판이 통째로 멈춘 상태로 시작한다.
+    this.physics.resume();
 
-    // 플레이어
-    this.player = this.physics.add.sprite(120, height - 160, 'px-player');
-    this.player.setCollideWorldBounds(true);
-    this.physics.add.collider(this.player, ground);
+    this.worldW = this.stage.width;
+    this.worldH = Math.max(this.scale.height, 560);
+    this.groundTop = this.worldH - GROUND_BAND;
+    this.gateX = this.worldW - 110;
 
-    this.cursors = this.input.keyboard!.createCursorKeys();
+    this.physics.world.setBounds(0, 0, this.worldW, this.worldH);
+    this.cameras.main.setBounds(0, 0, this.worldW, this.worldH);
+    this.cameras.main.setBackgroundColor('#0d0b09');
 
-    // @shared 경로 별칭이 실제로 해석되는지 화면으로 확인한다
-    const atk = PLAYER_BASE.atk + STARTER_WEAPON_ATK;
-    this.hud = this.add
-      .text(16, 16, '', { fontSize: '14px', color: '#e8e3da', lineSpacing: 4 })
-      .setScrollFactor(0);
-    this.hud.setText([
-      `${this.nick} — 접속됨`,
-      `기본 ATK ${PLAYER_BASE.atk} + 기본검 ${STARTER_WEAPON_ATK} = ${atk}   (@shared 로드 OK)`,
-      '← → 이동 · ↑ 점프',
-      '',
-      'TODO(P1): 공격/대시/몹/보스   TODO(P2): 대장간   TODO(P3): 인벤·UI',
-    ]);
+    this.buildBackdrop();
+    const ground = this.buildGround();
+    this.buildGate();
+    this.buildPlayer(ground);
+
+    this.fx = new Effects(this);
+    this.attack = new WeaponAttack(this, this.weaponClass);
+    this.spawner = new MobSpawner(this, ground);
+    this.drops = this.physics.add.group({ bounceY: 0.35, dragX: 260 });
+    this.physics.add.collider(this.drops, ground);
+
+    this.mountHud();
+    this.recomputeStats();
+    this.hp = this.carriedHp ?? this.hpMax;
+    hud.setHp(this.hp, this.hpMax);
+
+    const mul = this.isBossStage
+      ? bossMultipliers(this.stageClearCount, this.difficulty)
+      : stageMultipliers(this.visit, this.difficulty);
+    this.spawner.spawnStage(this.stage.no, this.visit, mul.hpMul, mul.atkMul);
+    hud.setProgress(0, Math.max(1, this.spawner.total));
+
+    this.bindEvents();
+    this.showControlHint();
   }
 
-  update(): void {
+  private get visit(): number {
+    return Math.max(1, this.visits[this.stage.no] ?? 1);
+  }
+
+  private buildBackdrop(): void {
+    this.add
+      .image(0, 0, 'bg-sky')
+      .setOrigin(0, 0)
+      .setScrollFactor(0)
+      .setDisplaySize(Math.max(this.scale.width, 1920), this.worldH)
+      .setDepth(-100);
+
+    this.add
+      .tileSprite(0, this.groundTop + 18, this.worldW, PARALLAX_TILE, 'bg-far')
+      .setOrigin(0, 1)
+      .setScrollFactor(0.16)
+      .setDepth(-90);
+
+    this.add
+      .tileSprite(0, this.groundTop + 10, this.worldW, PARALLAX_TILE, 'bg-mid')
+      .setOrigin(0, 1)
+      .setScrollFactor(0.42)
+      .setDepth(-70);
+  }
+
+  private buildGround(): Phaser.Physics.Arcade.StaticGroup {
+    // 보이는 것은 타일 한 장, 물리는 몸통 하나. 60개 바디를 만들 이유가 없다
+    this.add
+      .tileSprite(0, this.groundTop, this.worldW, this.worldH - this.groundTop, 'stage-ground')
+      .setOrigin(0, 0)
+      .setDepth(0);
+
+    const ground = this.physics.add.staticGroup();
+    const bar = ground.create(0, this.groundTop, 'stage-ground') as Phaser.Physics.Arcade.Sprite;
+    bar.setOrigin(0, 0).setVisible(false);
+    bar.setDisplaySize(this.worldW, this.worldH - this.groundTop);
+    bar.refreshBody();
+    return ground;
+  }
+
+  private buildGate(): void {
+    this.gateG = this.add.graphics().setDepth(3);
+    this.gateLabel = this.add
+      .text(this.gateX, this.groundTop - GATE_H - 22, this.isBossStage ? '' : '다음 구역', {
+        fontFamily: 'system-ui, "Malgun Gothic", sans-serif',
+        fontSize: '15px',
+        color: '#9a8e79',
+      })
+      .setOrigin(0.5, 1)
+      .setDepth(3);
+  }
+
+  private buildPlayer(ground: Phaser.Physics.Arcade.StaticGroup): void {
+    this.player = this.physics.add.sprite(PLAYER_START_X, this.groundTop - 80, 'player-idle');
+    this.player.setDepth(8);
+    this.player.setCollideWorldBounds(true);
+    this.player.body.setSize(20, 40).setOffset(5, 6);
+    this.physics.add.collider(this.player, ground);
+
+    const cam = this.cameras.main;
+    cam.startFollow(this.player, true, 0.14, 0.16);
+    cam.setDeadzone(160, 140);
+  }
+
+  private mountHud(): void {
+    hud.mount({
+      hpMax: this.hpMax,
+      hp: this.hp,
+      stageName: this.stage.name,
+      killed: 0,
+      mobTotal: 1,
+      viewerNick: this.nick,
+      sessionMs: SESSION_CAP_MS,
+      elapsedMs: Date.now() - this.runStartedAt,
+    });
+  }
+
+  private showControlHint(): void {
+    const t = this.add
+      .text(
+        this.scale.width / 2,
+        this.scale.height - 46,
+        '← → 이동   Space 점프   J 공격   K 대시   I 인벤토리',
+        {
+          fontFamily: 'system-ui, "Malgun Gothic", sans-serif',
+          fontSize: '14px',
+          color: '#9a8e79',
+        },
+      )
+      .setOrigin(0.5, 1)
+      .setScrollFactor(0)
+      .setDepth(260);
+    this.tweens.add({ targets: t, alpha: 0, delay: 5200, duration: 900, onComplete: () => t.destroy() });
+  }
+
+  // ── 이벤트 배선 ──────────────────────────────
+
+  private readonly onHit = (info: HitInfo): void => {
+    this.fx.hitSpark(info.x, info.y, this.facing);
+    this.fx.damageNumber(info.x, info.y - 20, info.damage, info.isCrit);
+    if (info.killed) this.fx.hitStop(70);
+    else if (info.isCrit) this.fx.hitStop(50);
+  };
+
+  private readonly onSwing = (s: SwingInfo): void => {
+    this.fx.swingArc(this.player.x + s.facing * 6, this.player.y - 2, s.facing, s.reach, s.arc);
+  };
+
+  private readonly onMobDamage = (e: MobDamageEvent): void => {
+    this.hurtPlayer(e.amount, e.sourceX);
+  };
+
+  private readonly onMobDeath = (e: MobDeathEvent): void => {
+    this.fx.deathBurst(e.x, e.y, e.kind);
+    if (e.tier === 'boss') this.fx.screenShake(16, 420);
+    else if (e.tier === 'elite') this.fx.screenShake(9, 280);
+    hud.setProgress(this.spawner.killCount, Math.max(1, this.spawner.total));
+    this.rollDrops(e);
+  };
+
+  private readonly onMobBurst = (e: BurstEvent): void => {
+    this.fx.deathBurst(e.x, e.y, e.kind);
+    if (e.radius >= 60) this.fx.screenShake(Math.min(13, e.radius / 8), 220);
+  };
+
+  private readonly onMobSummoned = (e: { x: number; y: number }): void => {
+    this.fx.dropPop(e.x, e.y, TIER_COLOR.epic);
+  };
+
+  private readonly onCleared = (): void => {
+    if (this.mode !== 'play') return;
+    this.stageClearCount++;
+
+    if (this.isBossStage) {
+      this.finish('complete');
+      return;
+    }
+    // 구역을 정리하면 체력을 조금 돌려준다 — 다음 구역으로 가는 판단이 쉬워야 한다
+    this.hp = Math.min(this.hpMax, this.hp + Math.round(this.hpMax * 0.25));
+    hud.setHp(this.hp);
+    this.gateOpen = true;
+    this.gateLabel.setText('다음 구역 →').setColor('#ffa24b');
+    hud.notify('구역 정리 완료 — 오른쪽 끝의 문으로 (Enter)');
+    this.banner('구역 정리 완료');
+  };
+
+  private bindEvents(): void {
+    this.attack.on('hit', this.onHit);
+    this.attack.on('swing', this.onSwing);
+
+    this.events.on('mob-damage', this.onMobDamage);
+    this.events.on('mob-death', this.onMobDeath);
+    this.events.on('mob-burst', this.onMobBurst);
+    this.events.on('mob-summoned', this.onMobSummoned);
+    this.events.on('stage-cleared', this.onCleared);
+
+    this.cursors = this.input.keyboard!.createCursorKeys();
+    this.keys = this.input.keyboard!.addKeys('A,D,W,J,K,R,SPACE,SHIFT,ENTER') as Keys;
+
+    const kb = this.input.keyboard;
+    kb?.on('keydown-I', () => this.toggleInventory());
+    kb?.on('keydown-ESC', () => {
+      if (overlay.isOpen()) return;
+      this.scene.start('Lobby', { nick: this.nick });
+    });
+
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      // ⚠ Phaser 는 씬 shutdown 에서 scene.events 리스너를 지우지 않는다.
+      //   restart 로 스테이지를 넘기므로 여기서 직접 떼지 않으면 2배로 쌓인다.
+      this.events.off('mob-damage', this.onMobDamage);
+      this.events.off('mob-death', this.onMobDeath);
+      this.events.off('mob-burst', this.onMobBurst);
+      this.events.off('mob-summoned', this.onMobSummoned);
+      this.events.off('stage-cleared', this.onCleared);
+      kb?.off('keydown-I');
+      kb?.off('keydown-ESC');
+      closeInventory();
+      hud.unmount();
+    });
+  }
+
+  /** 전투 중 인벤토리를 열면 판이 멈춘다 — 열어둔 채 맞아 죽으면 안 된다 */
+  private toggleInventory(): void {
+    if (overlay.isOpen() || this.mode !== 'play') return;
+    this.scene.pause();
+    openInventory({
+      viewerNick: this.nick,
+      items: this.lootedItems(),
+      onClose: () => {
+        if (this.scene.isPaused()) this.scene.resume();
+      },
+    });
+  }
+
+  /** 같은 uid 를 두 번 주우면 인벤 그리드가 같은 키를 두 칸에 그린다. 화면용으로만 접는다 */
+  private lootedItems(): ItemView[] | undefined {
+    if (this.collected.length === 0) return undefined;
+    const seen = new Set<string>();
+    return this.collected.filter((v) => {
+      if (seen.has(v.instance.uid)) return false;
+      seen.add(v.instance.uid);
+      return true;
+    });
+  }
+
+  // ── 스탯 / 장비 ──────────────────────────────
+
+  private recomputeStats(): void {
+    let s: Stats = { ...PLAYER_BASE };
+    const w = this.gear.weapon;
+    s = addStats(s, w ? w.instance.stats : { ...ZERO_STATS, atk: STARTER_WEAPON_ATK });
+    for (const slot of ARMOR_SLOTS) {
+      const g = this.gear[slot];
+      if (g) s = addStats(s, g.instance.stats);
+    }
+
+    const prevMax = this.hpMax;
+    this.stats = s;
+    this.hpMax = Math.max(1, Math.round(s.hp));
+    if (this.hpMax > prevMax) this.hp += this.hpMax - prevMax;
+    this.hp = Phaser.Math.Clamp(this.hp, 0, this.hpMax);
+    hud.setHp(this.hp, this.hpMax);
+  }
+
+  /** 더 센 것만 자동 장착한다. 판을 끊고 고르게 만들면 온보딩이 죽는다 */
+  private tryEquip(item: ItemView): boolean {
+    const power = statsToPoints(item.instance.stats);
+    const kind = item.archetype.kind;
+
+    if (kind === 'weapon') {
+      const cur = this.gear.weapon;
+      if (cur && statsToPoints(cur.instance.stats) >= power) return false;
+      this.gear.weapon = item;
+      this.weaponClass = item.archetype.weaponClass ?? 'sword';
+      this.attack.setWeapon(this.weaponClass);
+      this.recomputeStats();
+      return true;
+    }
+
+    if (kind === 'armor') {
+      const slot = item.archetype.armorSlot;
+      if (!slot) return false;
+      const cur = this.gear[slot];
+      if (cur && statsToPoints(cur.instance.stats) >= power) return false;
+      this.gear[slot] = item;
+      this.recomputeStats();
+      return true;
+    }
+    return false;
+  }
+
+  // ── 드랍 ────────────────────────────────────
+
+  private pickTier(weights: readonly number[]): Tier {
+    const roll = Math.random();
+    let acc = 0;
+    for (let i = 0; i < TIERS.length; i++) {
+      acc += weights[i] ?? 0;
+      if (roll <= acc) return TIERS[i] as Tier;
+    }
+    return 'common';
+  }
+
+  private pickItem(tier: Tier, materialOnly: boolean): ItemView | null {
+    const pool = MOCK_ITEMS.filter(
+      (v) =>
+        v.instance.tier === tier &&
+        (materialOnly
+          ? v.archetype.kind === 'material'
+          : v.archetype.kind === 'weapon' || v.archetype.kind === 'armor'),
+    );
+    if (pool.length === 0) return null;
+    return pool[Math.floor(Math.random() * pool.length)] ?? null;
+  }
+
+  private rollDrops(e: MobDeathEvent): void {
+    const scale = stageScale(this.visit);
+    const table = e.tier === 'boss' ? 'boss' : e.tier === 'elite' ? 'elite' : 'normalMob';
+
+    // 재료 — 대장간으로 가는 연료. 자주 떨어져야 §4.3 의 2:00 진입이 성립한다
+    if (Math.random() < MATERIAL_RATE * scale.matDrop || e.tier !== 'normal') {
+      const mat = this.pickItem(Math.random() < 0.22 ? 'rare' : 'common', true);
+      if (mat) this.spawnDrop(e.x, e.y, mat);
+    }
+
+    const count = table === 'boss' ? BOSS_DROP_COUNT : 1;
+    for (let i = 0; i < count; i++) {
+      if (Math.random() > DROP_RATE[table]) continue;
+      let tier = this.pickTier(DROP_TIER_TABLE[table]);
+      if (Math.random() < scale.tierUp) {
+        const up = TIERS.indexOf(tier) + 1;
+        tier = (TIERS[Math.min(up, TIERS.length - 1)] ?? tier) as Tier;
+      }
+      const gear = this.pickItem(tier, false);
+      if (gear) this.spawnDrop(e.x + (i - 0.5) * 26, e.y, gear);
+    }
+  }
+
+  private spawnDrop(x: number, y: number, item: ItemView): void {
+    const orb = this.physics.add.image(x, y - 6, 'drop-orb').setDepth(4);
+    this.drops.add(orb);
+    orb.setTint(Phaser.Display.Color.HexStringToColor(TIER_COLOR[item.instance.tier]).color);
+    orb.setData('item', item);
+    const body = orb.body as Phaser.Physics.Arcade.Body;
+    body.setVelocity((Math.random() - 0.5) * 120, -190);
+    body.setBounce(0.32);
+    this.fx.dropPop(x, y, TIER_COLOR[item.instance.tier]);
+  }
+
+  private updateDrops(): void {
+    for (const child of this.drops.getChildren().slice()) {
+      const orb = child as Phaser.Physics.Arcade.Image;
+      if (!orb.active) continue;
+      const d = Phaser.Math.Distance.Between(orb.x, orb.y, this.player.x, this.player.y);
+
+      // 자석 — 흘린 드랍을 줍겠다고 되돌아가는 동작은 재미가 아니다
+      if (d < MAGNET_RADIUS && d > PICKUP_RADIUS) {
+        const body = orb.body as Phaser.Physics.Arcade.Body;
+        const a = Math.atan2(this.player.y - orb.y, this.player.x - orb.x);
+        body.setVelocity(Math.cos(a) * 320, Math.sin(a) * 320 - 40);
+      }
+      if (d <= PICKUP_RADIUS) {
+        const item = orb.getData('item') as ItemView | undefined;
+        orb.destroy();
+        if (item) this.pickup(item);
+      }
+    }
+  }
+
+  private pickup(item: ItemView): void {
+    this.collected.push(item);
+    this.fx.dropPop(this.player.x, this.player.y - 18, TIER_COLOR[item.instance.tier]);
+
+    if (item.archetype.kind === 'material') {
+      this.materials++;
+      hud.notifyDrop(item, { count: 1 });
+      return;
+    }
+
+    const equipped = this.tryEquip(item);
+    hud.notifyDrop(item);
+    if (equipped) {
+      hud.notify(`${item.archetype.name} 장착 — ATK ${Math.round(this.stats.atk)}`);
+      this.fx.screenShake(5, 160);
+    }
+  }
+
+  // ── 피격 ────────────────────────────────────
+
+  private hurtPlayer(amount: number, sourceX: number): void {
+    if (this.mode !== 'play') return;
+    const time = this.time.now;
+    if (time < this.invulnUntil) return;
+
+    const dmg = Math.max(1, Math.round(amount * (100 / (100 + this.stats.def))));
+    this.hp = Math.max(0, this.hp - dmg);
+    this.invulnUntil = time + HIT_IFRAME_MS;
+
+    hud.hurt(this.hp);
+    this.fx.hitStop(45);
+    this.fx.screenShake(7, 190);
+    const away = sourceX <= this.player.x ? 1 : -1;
+    this.player.body.setVelocity(away * 230, -210);
+
+    if (this.hp <= 0) this.finish('dead');
+  }
+
+  // ── 결과 ────────────────────────────────────
+
+  private finish(kind: 'dead' | 'complete'): void {
+    if (this.mode !== 'play') return;
+    this.mode = kind;
+    this.player.setVelocity(0, 0);
+    this.player.setTint(kind === 'dead' ? 0x6b6259 : 0xffd9a0);
+    this.physics.pause();
+    hud.stopSession();
+
+    const secs = Math.round((Date.now() - this.runStartedAt) / 1000);
+    const elapsed = `${Math.floor(secs / 60)}분 ${String(secs % 60).padStart(2, '0')}초`;
+
+    if (kind === 'dead') {
+      this.showCard('쓰러졌다', [
+        `${this.stage.name} · 처치 ${this.spawner.killCount} · 재료 ${this.materials}`,
+        `경과 ${elapsed}`,
+        '',
+        'R — 이 구역 다시     ESC — 로비로',
+      ]);
+    } else {
+      this.showCard('에피소드 클리어', [
+        `구역 ${this.stageClearCount}개 정리 · 재료 ${this.materials}개 확보`,
+        `경과 ${elapsed}`,
+        '',
+        'ESC — 로비로 (대장간에서 재료를 조합한다)',
+      ]);
+    }
+  }
+
+  /**
+   * 결과 카드. Container 를 쓰지 않는다 — Container.setScrollFactor 는 자식에게
+   * 전파되지 않아서(includeChildren 기본 false) 글자만 카메라를 따라 흐른다.
+   * 요소마다 직접 scrollFactor 0 을 건다.
+   */
+  private showCard(title: string, lines: string[]): void {
+    const cx = this.scale.width / 2;
+    const cy = this.scale.height / 2;
+
+    const g = this.add.graphics().setScrollFactor(0).setDepth(300);
+    g.fillStyle(0x0b0a08, 0.95);
+    g.fillRoundedRect(cx - 250, cy - 110, 500, 220, 12);
+    g.lineStyle(2, 0x5a4e3d, 1);
+    g.strokeRoundedRect(cx - 250, cy - 110, 500, 220, 12);
+
+    this.add
+      .text(cx, cy - 62, title, {
+        fontFamily: 'system-ui, "Malgun Gothic", sans-serif',
+        fontSize: '32px',
+        color: '#f0c86a',
+      })
+      .setOrigin(0.5)
+      .setScrollFactor(0)
+      .setDepth(301);
+
+    this.add
+      .text(cx, cy + 14, lines.join('\n'), {
+        fontFamily: 'system-ui, "Malgun Gothic", sans-serif',
+        fontSize: '15px',
+        color: '#b3a896',
+        align: 'center',
+        lineSpacing: 7,
+      })
+      .setOrigin(0.5)
+      .setScrollFactor(0)
+      .setDepth(301);
+  }
+
+  private banner(text: string): void {
+    const t = this.add
+      .text(this.scale.width / 2, this.scale.height * 0.3, text, {
+        fontFamily: 'system-ui, "Malgun Gothic", sans-serif',
+        fontSize: '34px',
+        color: '#f0c86a',
+      })
+      .setOrigin(0.5)
+      .setScrollFactor(0)
+      .setDepth(280)
+      .setAlpha(0);
+    this.tweens.add({
+      targets: t,
+      alpha: 1,
+      duration: 240,
+      hold: 1100,
+      yoyo: true,
+      onComplete: () => t.destroy(),
+    });
+  }
+
+  private snapshot(): StageEnter {
+    return {
+      nick: this.nick,
+      difficulty: this.difficulty,
+      stageIndex: this.stageIndex,
+      stageClearCount: this.stageClearCount,
+      runStartedAt: this.runStartedAt,
+      materials: this.materials,
+      hp: this.hp,
+      gear: this.gear,
+      collected: this.collected,
+      visits: this.visits,
+      weaponClass: this.weaponClass,
+    };
+  }
+
+  private goNext(): void {
+    if (this.gateUsed) return;
+    this.gateUsed = true;
+    const next = this.stageIndex + 1;
+    if (next >= STAGES.length) {
+      this.finish('complete');
+      return;
+    }
+    this.scene.restart({ ...this.snapshot(), stageIndex: next });
+  }
+
+  private retry(): void {
+    this.scene.restart({ ...this.snapshot(), hp: undefined });
+  }
+
+  // ── 프레임 ───────────────────────────────────
+
+  update(time: number, delta: number): void {
+    this.fx.update(time, delta);
+
+    if (this.mode !== 'play') {
+      if (this.mode === 'dead' && Phaser.Input.Keyboard.JustDown(this.keys.R)) this.retry();
+      return;
+    }
+
+    this.handleMove(time);
+    this.handleCombat();
+
+    this.attack.update(time);
+    this.spawner.update(time, this.player);
+    this.fitMobs();
+    this.updateDrops();
+    this.updateGate(time);
+    this.paintPlayer(time);
+  }
+
+  private handleMove(time: number): void {
     const body = this.player.body;
     const onGround = body.blocked.down || body.touching.down;
 
-    if (this.cursors.left.isDown) {
-      this.player.setVelocityX(-MOVE_SPEED_PX);
-      this.player.setFlipX(true);
-    } else if (this.cursors.right.isDown) {
-      this.player.setVelocityX(MOVE_SPEED_PX);
-      this.player.setFlipX(false);
-    } else {
-      this.player.setVelocityX(0);
+    // 대시 중에는 입력을 받지 않는다. 무적 8프레임의 대가로 궤도를 고정한다
+    if (this.dashing) {
+      if (time >= this.dashUntil) {
+        this.dashing = false;
+        body.setAllowGravity(true);
+        body.setVelocityX(this.facing * MOVE_SPEED_PX * 0.4);
+      } else {
+        body.setVelocityX(this.facing * DASH_SPEED);
+        body.setVelocityY(0);
+        if (time >= this.ghostAt) {
+          this.ghostAt = time + 45;
+          this.ghost();
+        }
+        return;
+      }
     }
 
-    if (this.cursors.up.isDown && onGround) {
-      this.player.setVelocityY(-620);
+    const left = this.cursors.left.isDown || this.keys.A.isDown;
+    const right = this.cursors.right.isDown || this.keys.D.isDown;
+    const speed =
+      MOVE_SPEED_PX * (1 + this.stats.move / 100) * (this.attack.isAttacking ? ATTACK_MOVE_SCALE : 1);
+
+    if (left && !right) {
+      body.setVelocityX(-speed);
+      this.facing = -1;
+    } else if (right && !left) {
+      body.setVelocityX(speed);
+      this.facing = 1;
+    } else {
+      body.setVelocityX(body.velocity.x * 0.55);
     }
+    this.player.setFlipX(this.facing < 0);
+
+    const jump =
+      Phaser.Input.Keyboard.JustDown(this.cursors.up) ||
+      Phaser.Input.Keyboard.JustDown(this.keys.W) ||
+      Phaser.Input.Keyboard.JustDown(this.keys.SPACE);
+    if (jump && onGround) body.setVelocityY(-JUMP_VELOCITY);
+
+    const wantDash =
+      Phaser.Input.Keyboard.JustDown(this.keys.K) ||
+      Phaser.Input.Keyboard.JustDown(this.keys.SHIFT);
+    if (wantDash && time >= this.dashReadyAt) this.startDash(time);
+
+    // 진행 방향을 조금 더 보여준다 — 앞에서 오는 몹을 늦게 보면 예고가 무의미해진다
+    const cam = this.cameras.main;
+    cam.followOffset.x = Phaser.Math.Linear(cam.followOffset.x, -this.facing * 90, 0.05);
+  }
+
+  private startDash(time: number): void {
+    this.dashing = true;
+    this.dashUntil = time + DASH_MS;
+    this.dashReadyAt = time + DASH_COOLDOWN_MS;
+    this.invulnUntil = Math.max(this.invulnUntil, time + (DASH_IFRAMES / 60) * 1000);
+    const body = this.player.body;
+    body.setAllowGravity(false);
+    body.setVelocity(this.facing * DASH_SPEED, 0);
+    this.ghost();
+  }
+
+  private ghost(): void {
+    const img = this.add
+      .image(this.player.x, this.player.y, this.player.texture.key)
+      .setFlipX(this.player.flipX)
+      .setTint(0xffa24b)
+      .setAlpha(0.45)
+      .setDepth(7);
+    this.tweens.add({
+      targets: img,
+      alpha: 0,
+      duration: 230,
+      onComplete: () => img.destroy(),
+    });
+  }
+
+  private handleCombat(): void {
+    // 누르고 있으면 콤보가 이어진다. tryAttack 이 쿨다운을 스스로 판단하므로
+    // 씬은 "때리고 싶다"만 전달하면 된다
+    const pressed =
+      this.keys.J.isDown ||
+      (this.input.activePointer.isDown && this.input.activePointer.leftButtonDown());
+    if (!pressed || this.dashing) return;
+    this.attack.tryAttack(
+      this.player.x,
+      this.player.y,
+      this.facing,
+      this.spawner.group,
+      this.stats.atk,
+      this.stats.crit,
+      this.stats.critDmg,
+    );
+  }
+
+  /**
+   * 몹 한 마리당 딱 한 번 도는 보정. 두 가지를 고친다.
+   *
+   * ① 파묻힘 — Mob 은 원 히트박스를 스프라이트 정중앙에 두므로 세로로 긴 몹
+   *    (사수·방패병·골렘·보스)은 (h/2 - r) 만큼 바닥에 박혀 보인다. 원을 발밑으로
+   *    내리고 지면에 앉힌다. 공격·접촉 판정은 body 가 아니라 (x, y, spec.radius) 를
+   *    쓰므로 판정 크기는 그대로다.
+   *
+   * ② 바디 기본값 덮어쓰기 — Phaser 의 Arcade Group.add() 는 그룹 defaults 를
+   *    **무조건** 다시 적용한다. Mob 생성자가 건 collideWorldBounds/dragX 가
+   *    group.add 직후 0/false 로 지워진다. 그래서 돌진충이 벽에 안 부딪히고
+   *    (스턴 1.5s 가 영영 안 나온다) 넉백이 감속 없이 미끄러진다. 여기서 되돌린다.
+   */
+  private fitMobs(): void {
+    for (const child of this.spawner.group.getChildren()) {
+      const mob = child as Mob;
+      if (!mob.active || this.fitted.has(mob)) continue;
+      this.fitted.add(mob);
+      const body = mob.body as Phaser.Physics.Arcade.Body | null;
+      if (!body) continue;
+
+      const r = mob.spec.radius;
+      body.setCircle(r, mob.width / 2 - r, mob.height - 2 * r - 2);
+      body.setCollideWorldBounds(true);
+      body.setDragX(mob.spec.tier === 'elite' || mob.spec.tier === 'boss' ? 900 : 420);
+      // 스프라이트 y 를 직접 옮기지 않는다 — Arcade 는 postUpdate 에서 gameObject 에
+      // 델타만 더하므로 손으로 옮기면 몸과 그림이 영구히 어긋난다. 겹친 만큼은
+      // 지면 분리가 다음 스텝에 한 번에 밀어낸다.
+    }
+  }
+
+  private updateGate(time: number): void {
+    const g = this.gateG;
+    const top = this.groundTop;
+    const x = this.gateX;
+    g.clear();
+
+    if (this.isBossStage) return;
+
+    g.fillStyle(0x0b0a08, 0.92);
+    g.fillRect(x - GATE_W / 2, top - GATE_H, GATE_W, GATE_H);
+
+    if (this.gateOpen) {
+      const pulse = 0.4 + 0.3 * Math.sin(time * 0.005);
+      g.fillStyle(0xff6a21, 0.14 + pulse * 0.2);
+      g.fillRect(x - GATE_W / 2 + 7, top - GATE_H + 7, GATE_W - 14, GATE_H - 14);
+      g.lineStyle(3, 0xffa24b, 0.9);
+      // 진행 방향 화살표 — "여기로"를 문장 없이 말한다
+      g.lineBetween(x - 14, top - GATE_H / 2, x + 14, top - GATE_H / 2);
+      g.lineBetween(x + 14, top - GATE_H / 2, x + 2, top - GATE_H / 2 - 12);
+      g.lineBetween(x + 14, top - GATE_H / 2, x + 2, top - GATE_H / 2 + 12);
+      g.lineStyle(3, 0xff6a21, 1);
+    } else {
+      g.lineStyle(3, 0x3a322a, 1);
+    }
+    g.strokeRect(x - GATE_W / 2, top - GATE_H, GATE_W, GATE_H);
+
+    if (!this.gateOpen) return;
+    if (
+      Math.abs(this.player.x - x) < GATE_W / 2 + 8 ||
+      Phaser.Input.Keyboard.JustDown(this.keys.ENTER)
+    ) {
+      this.goNext();
+    }
+  }
+
+  private paintPlayer(time: number): void {
+    const body = this.player.body;
+    const onGround = body.blocked.down || body.touching.down;
+
+    let key = 'player-idle';
+    if (!onGround || this.dashing) {
+      key = 'player-jump';
+    } else if (Math.abs(body.velocity.x) > 24) {
+      if (time >= this.stepAt) {
+        this.stepAt = time + 110;
+        this.stepFrame ^= 1;
+      }
+      key = this.stepFrame === 0 ? 'player-run-a' : 'player-run-b';
+    }
+    if (this.player.texture.key !== key) this.player.setTexture(key);
+
+    // 무적 중 깜박임 — 맞았는지 아닌지가 보여야 대시를 배운다
+    const invuln = time < this.invulnUntil;
+    this.player.setAlpha(invuln && Math.floor(time / 55) % 2 === 0 ? 0.35 : 1);
   }
 }

@@ -1,0 +1,1565 @@
+/* ============================================================================
+   《명(銘)》 디자인 토큰 — 「달군 쇠와 낙관」
+   소유: P3 · 참조: 기획/GDD_v0.2.md §3.2 §7.3 §7.4 §8.1 §17.1
+
+   ── 이 시스템을 지배하는 한 문장 ─────────────────────────────────────────
+   철(surface)은 물건을 담고, 금(brass)은 사람을 가리키고,
+   달군 쇠(ember)는 지금 일어나는 일을 가리키고, 등급색(tier)은 물건의 값을 가리킨다.
+
+   색이 네 역할로 갈라져 있고 서로 넘어가지 않는다.
+   이 게임에서 난색 픽셀이 "사람"을 뜻하지 않는 경우는 대장간 연출 중뿐이다.
+
+   ── 하드 룰 4개 (어기면 팔레트가 무너진다) ───────────────────────────────
+   R1. brass 는 본문 텍스트로 쓰지 않는다.
+       brass 가 나타나는 형태는 셋뿐 — 채움 버튼 / 각인 레일·낙관 / 확률 상승 숫자.
+       (이유: --warn 과 색상각이 1도 차이다. 색이 아니라 "형태"로 구분한다)
+   R2. 등급색은 채움으로 쓰지 않는다. 테두리·좌측 레일·1글자 라벨까지만.
+       (이유: 40칸 인벤에 5색을 칠하면 크리스마스 트리가 된다)
+   R3. 13px 이하 텍스트에 --tier 원본색을 쓰지 않는다. 반드시 --tier-ink.
+       (이유: epic 3.68 / legendary 3.93 — 소형 텍스트 4.5:1 미달)
+   R4. --danger 는 채움이 되지 않는다. 텍스트는 --danger-hi 만.
+       (이유: 흰 글자 on danger = 2.77 탈락 + 붉은 큰 면은 레전드리와 정면 충돌)
+
+   ── 대비율은 전부 WCAG 2.x 상대휘도로 실측했다. 표는 각 그룹 주석에. ──
+   ========================================================================= */
+
+:root {
+  color-scheme: dark;
+
+  /* ── 표면: 그을음 → 철판 → 융기부 ─────────────────────────────────────
+     명도차를 크게 벌리지 않는다. 어두운 테마에서 표면을 밝히면 "회색 카드"가
+     되고 금속감이 죽는다. 층위는 색이 아니라 1px 베벨(--sh-plate)이 만든다.
+     단차는 1.06~1.12뿐이고, 그 대가로 --edge 와 베벨에 전부를 건다. */
+  --bg: #12100e; /* 캔버스. index.html 기존값 승계 — 교체 비용 0 */
+  --surface: #1a1614; /* 패널 판 */
+  --raised: #241f1a; /* 슬롯·행·칩 */
+  --raised-hi: #2e2822; /* hover / 선택 */
+  --pit: #0b0a08; /* ★ 함몰. 각인판·툴팁 바닥·입력창 안쪽.
+                            bg보다 어두운 유일한 색 = "파여 있음" */
+  --scrim: rgba(10, 8, 6, 0.88);
+
+  /* ── 잉크 ───────────────────────────────────────────────────────────
+     4.5:1을 "가장 밝은 표면(--raised-hi) 위에서" 만족해야 진짜 통과다.
+              bg     surface  raised  raised-hi  pit
+     ink     15.31    14.49   13.17    11.74    15.96   AAA
+     ink-2    8.10     7.66    6.97     6.21     8.44   AAA
+     ink-3    5.89     5.58    5.07     4.52     6.14   AA (최저선)
+     ink-off  3.69     3.49    3.18     2.83     3.85   disabled 전용 예외 */
+  --ink: #ede6da; /* 순백 금지 — 어두운 배경에서 헤일레이션이 심하다 */
+  --ink-2: #b3a896; /* 보조: 스탯 라벨, 설명문 */
+  --ink-3: #9a8e79; /* 흐림: 메타·placeholder. 모든 표면에서 4.5 넘는 최저선 */
+  --ink-off: #776c5c; /* disabled 전용(WCAG 1.4.3 예외). 다른 데 쓰지 말 것 */
+
+  /* ── 선 ─────────────────────────────────────────────────────────────
+     세 단계인 이유: 장식 실선 / 판의 단면 / 조작 가능한 것의 경계.
+     WCAG 1.4.11(3:1)은 마지막 것에만 적용된다.
+     --control 4.60/4.36/3.96/3.53/4.80 → 전 표면에서 3:1 통과 */
+  --line: #3a322a; /* 구분선 전용. 여기에 포커스 가능한 요소를 두지 말 것 */
+  --edge: #5a4e3d; /* 패널 외곽. 저가 프로젝터에서 패널이 사라지지 않게 올린 값 */
+  --control: #8a7b62; /* 입력창·보조버튼 테두리 */
+  --bevel-hi: rgba(255, 244, 224, 0.07); /* 위에서 오는 빛. 7% 넘으면 플라스틱 */
+  --bevel-lo: rgba(0, 0, 0, 0.55); /* 아래 그늘. 상하 순서가 요철을 결정 */
+
+  /* ── 악센트 ─────────────────────────────────────────────────────────
+     brass = 사람(각인·소유·주요 행동)   ember = 열(지금 일어나는 일)
+     겸용 금지. ember 는 대장간 연출 중에만 등장하는 과도적 색이다.
+     brass  8.40 / 7.95 / 7.23 / 6.44 / 8.76
+     ember  6.63 / 6.28 / 5.70 / 5.08 / 6.91 */
+  --brass: #d8a43a; /* TitleScene #c9a227 을 밝기만 올린 값 — 인상 유지 */
+  --brass-hi: #f0c86a; /* hover·포커스링·각인 이름. 11.91 / 9.13(raised-hi) */
+  --brass-dim: rgba(216, 164, 58, 0.16); /* 반투명 채움. 불투명은 unique와 붙는다 */
+  --ember: #ff6a21; /* 달군 쇠 */
+  --ember-hi: #ffa24b; /* 열의 정점 */
+  --ember-deep: #b33a08; /* 비텍스트 전용. 가열 그라디언트 하단 스톱 */
+  --core: #fff3dc; /* 백열. 각인 순간 0.12초만 등장하는 최고 명도 */
+
+  /* ── 상태 ───────────────────────────────────────────────────────────
+     녹색(149°)만이 TIER_COLOR 가 점유하지 않은 유일한 색상환 구역이다.
+     ok    9.09 / 8.60 / 7.82 / 6.97
+     warn 10.29 / 9.74 / 8.85 / 7.89   ⚠ brass 와 색상각 1도 차 → R1 참조
+     danger 5.53 / 5.23 / 4.76 / 4.24  ✗ raised-hi 위 텍스트 금지
+     danger-hi 7.53 / 7.13 / 6.48 / 5.77 */
+  --ok: #4fc98a; /* 성공 · 유리한 변화 · 옵션 글리프 ◈ */
+  --warn: #f2b441; /* 주의 = 되돌릴 수 있는 상태. 항상 ⚠ 글리프 동반 */
+  --danger: #f0554f; /* 테두리·아이콘 전용 */
+  --danger-hi: #ff7b72; /* 위험 "텍스트"는 반드시 이쪽 */
+
+  /* ── 등급 (shared/constants.ts TIER_COLOR 미러. 재정의 아님) ─────────
+     이 5개는 계약이라 바꿀 수 없다. 대신 "쓰는 자리"를 규정한다.
+     원본은 구조용(테두리·레일·글로우), -ink 는 텍스트용. 절대 섞지 않는다.
+     원본 @raised:  7.19 / 5.68 / 4.28 / 7.09 / 4.57  → 1.4.11(3:1) 통과
+     -ink @raised-hi: 5.51 / 6.65 / 5.62 / 7.17 / 5.98 → 전부 AA 통과
+     color-mix() 를 쓰지 않고 hex 를 박은 이유: 미지원 브라우저에서 속성이
+     통째로 무효화되면 등급색이 사라진다. 데모에서 그럴 여유가 없다. */
+  --tier-common: #9aa0a6;
+  --tier-rare: #4a90d9;
+  --tier-epic: #9b59d0;
+  --tier-unique: #e08a2e;
+  --tier-legendary: #d94c3d;
+
+  --tier-common-ink: #9aa0a6; /* 원본이 이미 5.51 — 올리면 위계가 뒤집힌다 */
+  --tier-rare-ink: #7db4ea;
+  --tier-epic-ink: #be8ce8;
+  --tier-unique-ink: #eda85a;
+  --tier-legendary-ink: #f08a7c;
+
+  /* 인스턴스 스코프. 아이템 노드가 --tier / --tier-ink 를 로컬로 덮어쓴다 */
+  --tier: var(--tier-common);
+  --tier-ink: var(--tier-common-ink);
+
+  /* ── 입체: 어두운 배경에 드롭섀도는 안 보인다 → 베벨과 광으로 만든다 ── */
+  --sh-plate: inset 0 1px 0 var(--bevel-hi), inset 0 -1px 0 var(--bevel-lo);
+  --sh-pit: inset 0 1px 0 var(--bevel-lo), inset 0 -1px 0 var(--bevel-hi);
+  /* ↑ --sh-plate 의 정확한 반전. 빛이 위에서 온다는 전제 하나로
+       같은 1px 두 줄이 "튀어나온 판"과 "파인 홈"을 만든다. 에셋 0으로 음각을 내는 유일한 방법 */
+  --sh-slot: inset 0 2px 7px rgba(0, 0, 0, 0.55);
+  --sh-carve: inset 0 3px 9px rgba(0, 0, 0, 0.72), inset 0 -1px 0 var(--bevel-hi);
+  --sh-panel: 0 24px 64px -14px rgba(0, 0, 0, 0.72);
+  --sh-pop: 0 10px 30px -8px rgba(0, 0, 0, 0.7);
+  --sh-focus: 0 0 0 2px var(--bg), 0 0 0 4px var(--brass-hi);
+  --sh-engrave: 0 1px 0 rgba(0, 0, 0, 0.9), 0 0 18px -4px rgba(240, 200, 106, 0.5);
+  --sh-seal: 0 2px 5px rgba(0, 0, 0, 0.6), inset 0 0 8px rgba(0, 0, 0, 0.34);
+  --sh-ember: 0 0 26px -6px rgba(255, 106, 33, 0.65);
+
+  /* ── 반경: 금속은 각져야 한다. 9px 는 SaaS 폼처럼 보인다 ───────────── */
+  --r-1: 2px; /* 칩·배지 */
+  --r-2: 3px; /* 아이템 칸 — 그리드는 각져야 "틀"로 읽힌다 */
+  --r-3: 6px; /* 버튼·입력창 */
+  --r-4: 10px; /* 패널 셸 */
+  --r-pill: 999px;
+
+  /* ── 간격: 4px 베이스 ───────────────────────────────────────────── */
+  --s-1: 4px;
+  --s-2: 8px;
+  --s-3: 12px;
+  --s-4: 16px;
+  --s-5: 24px;
+  --s-6: 32px;
+  --s-7: 48px;
+
+  --slot: 56px; /* 인벤 칸. 8열 × 56 + 7갭 × 8 = 504px → §7.4 목업 폭 */
+  --slot-lg: 76px; /* 대장간 칸. 3 × 76 + 2갭 × 8 = 244px */
+  --slot-gap: 8px;
+  --panel-w: 560px; /* 대장간·결과 */
+  --panel-w-lg: 720px; /* 인벤토리 */
+  --tip-w: 320px;
+
+  /* ── 타이포 ─────────────────────────────────────────────────────────
+     외부 폰트·CDN 금지. 시스템 스택만.
+     --font-serif 는 OS 기본 명조 — 銘 의 서브컬처 톤을 내는 유일한 수단이다.
+     ⚠ 리눅스 등에서 sans 로 폴백될 수 있으므로, 명조에 의존하는 것은
+       "인상"뿐이고 정보는 전부 --font 로 전달한다.
+     숫자는 mono + tabular-nums — 확률이 8%→40%로 바뀔 때 자릿수가 밀리면
+     도박 UI의 긴장이 통째로 사라진다. */
+  --font: "Pretendard", "Pretendard Variable", "Malgun Gothic", system-ui, -apple-system, "Segoe UI",
+    sans-serif;
+  --font-serif: "Nanum Myeongjo", "Batang", "바탕", "AppleMyungjo", "Songti SC", "Yu Mincho", serif;
+  --font-num: ui-monospace, "Cascadia Mono", "D2Coding", Consolas, "Malgun Gothic", monospace;
+
+  --fs-1: 11px; /* 등급 1글자 라벨·코너 캡스 */
+  --fs-2: 12px; /* 메타: 날짜·개수 */
+  --fs-3: 13px; /* 보조 본문 — R3 적용 구간 */
+  --fs-4: 14px; /* 본문 기본 */
+  --fs-5: 16px; /* 입력창·버튼 — 16px 미만이면 iOS 사파리가 확대한다 */
+  --fs-6: 20px; /* 아이템명·확률 숫자 */
+  --fs-7: 26px; /* 패널 제목 */
+  --fs-8: 34px; /* 화면 제목 */
+  --fs-9: 44px; /* 조합 결과 이름 */
+
+  --lh-tight: 1.25;
+  --lh-body: 1.65; /* 한글은 1.6 미만이면 받침이 윗줄에 눌린다 */
+  --ls-stamp: 0.22em; /* 각인 자간 — 닉네임/라틴/숫자 전용. 한글 본문 금지 */
+  --ls-label: 0.1em; /* 한글 소형 라벨 상한. 더 벌리면 글자가 흩어진다 */
+  --ls-title: 0.04em;
+
+  /* ── 전환 ───────────────────────────────────────────────────────── */
+  --t-1: 120ms; /* hover — 손보다 빨라야 한다 */
+  --t-2: 200ms; /* 탭·패널 전환 */
+  --t-3: 420ms; /* 확률 tick, 1비트 */
+  --t-forge: 1400ms;
+  --e-out: cubic-bezier(0.2, 0.7, 0.3, 1);
+  --e-strike: cubic-bezier(0.16, 1, 0.3, 1); /* 망치질: 튀어나가 천천히 안착 */
+  --e-thud: cubic-bezier(0.34, 1.56, 0.64, 1); /* 슬롯에 꽂힐 때 살짝 튕김 */
+
+  /* ── z ──────────────────────────────────────────────────────────── */
+  --z-hud: 5;
+  --z-panel: 10;
+  --z-fx: 20;
+  --z-tooltip: 40;
+  --z-toast: 60;
+}
+
+/* 모션 민감 사용자: 연출은 죽이되 정보(그래프·카운터)는 남긴다 */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --t-1: 1ms;
+    --t-2: 1ms;
+    --t-3: 1ms;
+    --t-forge: 1ms;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
+}
+
+/* ============================================================================
+   1. 기본 요소
+   ========================================================================= */
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font);
+  font-size: var(--fs-4);
+  line-height: var(--lh-body);
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+#app {
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+}
+#game-canvas {
+  position: absolute;
+  inset: 0;
+}
+
+/* UI는 Phaser가 아니라 HTML 오버레이로 만든다 (개발문서/01 §2.2) */
+#ui-overlay {
+  position: absolute;
+  inset: 0;
+  display: none;
+  background: var(--scrim);
+  backdrop-filter: blur(3px);
+  z-index: var(--z-panel);
+  padding: var(--s-5);
+  overflow: auto;
+}
+#ui-overlay.open {
+  display: block;
+}
+
+h1,
+h2,
+h3,
+h4,
+p {
+  margin: 0;
+}
+h1,
+h2,
+h3,
+h4 {
+  line-height: var(--lh-tight);
+  font-weight: 700;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  border: 0;
+  background: none;
+}
+button:disabled {
+  cursor: not-allowed;
+}
+
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+/* 포커스는 절대 지우지 않는다. outline 대신 2px 간격 링 — 어떤 색 위에서도 보인다 */
+:focus {
+  outline: none;
+}
+:focus-visible {
+  box-shadow: var(--sh-focus);
+  border-radius: var(--r-2);
+}
+
+/* 스크롤바: 인벤 40칸 + 도감이 늘 스크롤된다. 기본 밝은 스크롤바는 톤을 깬다 */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--edge) transparent;
+}
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--edge);
+  border-radius: var(--r-pill);
+  border: 3px solid transparent;
+  background-clip: content-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--control);
+  background-clip: content-box;
+}
+
+::selection {
+  background: var(--brass-dim);
+  color: var(--ink);
+}
+
+/* ============================================================================
+   2. 유틸리티
+   ========================================================================= */
+
+.u-num {
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+}
+.u-serif {
+  font-family: var(--font-serif);
+}
+.u-ink {
+  color: var(--ink);
+}
+.u-ink-2 {
+  color: var(--ink-2);
+}
+.u-ink-3 {
+  color: var(--ink-3);
+}
+.u-ok {
+  color: var(--ok);
+}
+.u-warn {
+  color: var(--warn);
+}
+.u-danger {
+  color: var(--danger-hi);
+}
+.u-tier {
+  color: var(--tier-ink);
+}
+
+.u-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+}
+.u-row-between {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+}
+.u-col {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+}
+.u-wrap {
+  flex-wrap: wrap;
+}
+.u-grow {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.u-right {
+  margin-left: auto;
+}
+.u-center {
+  text-align: center;
+}
+
+.u-fs-1 {
+  font-size: var(--fs-1);
+}
+.u-fs-2 {
+  font-size: var(--fs-2);
+}
+.u-fs-3 {
+  font-size: var(--fs-3);
+}
+.u-fs-6 {
+  font-size: var(--fs-6);
+}
+.u-bold {
+  font-weight: 700;
+}
+.u-caps {
+  font-size: var(--fs-1);
+  letter-spacing: var(--ls-label);
+  color: var(--ink-3);
+}
+
+.u-truncate {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.u-hr {
+  height: 1px;
+  background: var(--line);
+  border: 0;
+  margin: var(--s-3) 0;
+}
+.u-hidden {
+  display: none !important;
+}
+
+/* 스크린리더 전용 — 색·형태로만 정보를 전달하지 않기 위한 탈출구 */
+.u-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ============================================================================
+   3. 패널
+   상단 3px 스트립은 판을 두드려 만든 쪽 가장자리다. 곡선 장식이 아니라 방향성.
+   ========================================================================= */
+
+.panel {
+  position: relative;
+  width: min(100%, var(--panel-w));
+  margin: 0 auto;
+  background: var(--surface);
+  border: 1px solid var(--edge);
+  border-radius: var(--r-4);
+  box-shadow: var(--sh-panel), var(--sh-plate);
+  overflow: hidden;
+}
+.panel--wide {
+  width: min(100%, var(--panel-w-lg));
+}
+.panel--full {
+  width: 100%;
+}
+
+.panel::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 3px;
+  background: linear-gradient(90deg, var(--brass) 0%, transparent 62%);
+  pointer-events: none;
+}
+
+.panel__head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-3);
+  padding: var(--s-5) var(--s-5) var(--s-3);
+  border-bottom: 1px solid var(--line);
+}
+/* §8.1 목업의 `─ 대  장  간 ─` 처럼 벌린 표기는 자간으로 구현한다.
+   공백 문자를 넣으면 스크린리더가 한 글자씩 읽는다 */
+.panel__title {
+  font-size: var(--fs-7);
+  font-weight: 700;
+  letter-spacing: var(--ls-title);
+  color: var(--ink);
+}
+.panel__sub {
+  font-size: var(--fs-3);
+  color: var(--ink-3);
+}
+.panel__body {
+  padding: var(--s-5);
+}
+.panel__foot {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  padding: var(--s-4) var(--s-5);
+  border-top: 1px solid var(--line);
+  background: rgba(0, 0, 0, 0.18);
+}
+
+/* 패널 안에 패널을 넣지 않는다 — 명도차가 1.06뿐이라 중첩이 안 보인다.
+   내부 구분은 이 섹션 블록으로 */
+.section {
+  padding: var(--s-4) 0;
+  border-top: 1px solid var(--line);
+}
+.section:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+.section__label {
+  font-size: var(--fs-1);
+  letter-spacing: var(--ls-label);
+  color: var(--ink-3);
+  margin-bottom: var(--s-2);
+}
+
+/* ============================================================================
+   4. 버튼
+   주 버튼은 화면당 정확히 1개. 두 개가 보이면 brass의 의미가 희석된다.
+   위험 버튼에 붉은 채움을 쓰지 않는 이유(R4): 흰 글자 대비 2.77 탈락 +
+   큰 붉은 면이 레전드리 등급과 정면 충돌.
+   ========================================================================= */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-2);
+  min-height: 40px;
+  padding: 0 var(--s-4);
+  font-size: var(--fs-5);
+  font-weight: 700;
+  line-height: 1;
+  border-radius: var(--r-3);
+  transition: background var(--t-1) var(--e-out), border-color var(--t-1) var(--e-out), color
+    var(--t-1) var(--e-out), transform var(--t-1) var(--e-out);
+  white-space: nowrap;
+}
+.btn--sm {
+  min-height: 30px;
+  padding: 0 var(--s-3);
+  font-size: var(--fs-3);
+}
+.btn--full {
+  width: 100%;
+}
+/* 라벨이 [벼리기] → [벼리는 중]으로 바뀔 때 레이아웃이 흔들리면 안 된다 */
+.btn--wide {
+  min-width: 200px;
+  letter-spacing: var(--ls-label);
+}
+
+.btn--primary {
+  background: var(--brass);
+  color: var(--bg); /* 8.40:1 */
+  box-shadow: var(--sh-plate);
+}
+.btn--primary:hover:not(:disabled) {
+  background: var(--brass-hi);
+} /* 11.91:1 */
+/* 눌리면 판이 망치에 눌린다 — 베벨이 반전된다 */
+.btn--primary:active:not(:disabled) {
+  transform: translateY(1px);
+  box-shadow: var(--sh-pit);
+}
+
+.btn--ghost {
+  background: transparent;
+  color: var(--ink-2);
+  box-shadow: inset 0 0 0 1px var(--control); /* 3.53:1 — 1.4.11 통과 */
+}
+.btn--ghost:hover:not(:disabled) {
+  background: var(--raised-hi);
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--brass);
+}
+.btn--ghost:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.btn--danger {
+  background: transparent;
+  color: var(--danger-hi); /* 7.13:1 */
+  box-shadow: inset 0 0 0 1px var(--danger);
+}
+.btn--danger:hover:not(:disabled) {
+  background: rgba(240, 85, 79, 0.12);
+  box-shadow: inset 0 0 0 1px var(--danger-hi);
+}
+.btn--danger:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+/* 비활성은 회색 처리가 아니라 함몰이다 — "아직 눌릴 물건이 아니다"가 형태로 읽힌다 */
+.btn:disabled {
+  background: var(--raised);
+  color: var(--ink-off);
+  box-shadow: var(--sh-carve);
+  transform: none;
+}
+
+/* 비활성 사유. 색만으로 상태를 알리지 않는다 (GDD §8.1 `⚠ 무기 또는 방어구 1개 필수`) */
+.hint {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  font-size: var(--fs-3);
+  color: var(--ink-2);
+  line-height: var(--lh-body);
+}
+.hint--warn {
+  color: var(--warn);
+}
+.hint--ok {
+  color: var(--ok);
+}
+.hint__glyph {
+  flex: 0 0 auto;
+}
+
+/* ============================================================================
+   5. 아이템 칸 (인벤 40칸 / 대장간 9칸 공용)
+
+   등급 식별은 3단으로 이중화한다:
+     ① 좌측 3px 레일 — 일반 등급은 레일이 없다. 색보다 "유무"가 먼저 읽힌다
+     ② 1px 외곽 테두리
+     ③ 좌상단 1글자 라벨(일/레/에/유/전) — 색각 이상 + 흑백 캡처 대응
+   ========================================================================= */
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(var(--cols, 8), var(--slot));
+  gap: var(--slot-gap);
+  justify-content: center;
+}
+.grid--forge {
+  grid-template-columns: repeat(3, var(--slot-lg));
+  --slot: var(--slot-lg);
+}
+
+.cell {
+  position: relative;
+  width: var(--slot);
+  height: var(--slot);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: var(--s-1);
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--rail, var(--tier));
+  border-radius: var(--r-2);
+  box-shadow: var(--sh-slot);
+  transition: background var(--t-1) var(--e-out), box-shadow var(--t-1) var(--e-out);
+  overflow: hidden;
+  text-align: center;
+}
+/* 인벤 대부분이 일반이다. 레일이 없어야 나머지가 보인다 */
+.cell[data-tier="common"] {
+  --rail: transparent;
+}
+
+/* transform 을 쓰지 않는다 — 40칸 그리드에서 칸이 커지면 전체가 출렁인다 */
+.cell:hover:not(.cell--empty) {
+  background: var(--raised-hi);
+  box-shadow: var(--sh-slot), 0 0 0 2px color-mix(in srgb, var(--tier) 45%, transparent);
+}
+/* 선택은 사람의 행위다 → brass */
+.cell--selected {
+  outline: 2px solid var(--brass-hi);
+  outline-offset: 1px;
+}
+.cell--dim {
+  opacity: 0.32;
+}
+
+.cell--empty {
+  background: var(--pit);
+  border: 1px dashed var(--line);
+  box-shadow: var(--sh-carve);
+}
+/* 대장간 필수 베이스 슬롯이 비었을 때 */
+.cell--required {
+  border: 1px dashed var(--warn);
+}
+.cell--drop {
+  border: 1px solid var(--ember);
+  box-shadow: var(--sh-slot), var(--sh-ember);
+}
+
+.cell__tier {
+  position: absolute;
+  top: 2px;
+  left: 3px;
+  font-size: var(--fs-1);
+  font-weight: 700;
+  line-height: 1;
+  color: var(--tier-ink);
+}
+.cell__name {
+  font-size: var(--fs-2);
+  line-height: 1.2;
+  color: var(--ink-2);
+  max-height: 2.4em;
+  overflow: hidden;
+  word-break: keep-all;
+}
+.cell--forge .cell__name {
+  font-size: var(--fs-3);
+  max-height: 3.6em;
+}
+.cell__count {
+  position: absolute;
+  right: 3px;
+  bottom: 2px;
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--fs-1);
+  color: var(--ink-2);
+  text-shadow: 0 1px 2px #000;
+}
+
+/* 각인 노치 — 우하단 삼각형. 남이 만든 것 = 외곽선만, 내가 만든 것 = 채움.
+   ★ 색이 아니라 "채움 여부"로 구분한다. 이 점 하나가 인벤 그리드를
+     "사람 손을 탄 물건 / 시스템 드랍"으로 갈라놓는다 */
+.cell--sigil::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 0;
+  height: 0;
+  border-left: 9px solid transparent;
+  border-bottom: 9px solid var(--brass);
+  opacity: 0.55;
+}
+.cell--sigil-mine::after {
+  opacity: 1;
+}
+
+.cell__slotno {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--fs-6);
+  color: var(--ink-off);
+  font-weight: 700;
+  pointer-events: none;
+}
+
+/* ============================================================================
+   6. 등급 배지
+   ========================================================================= */
+
+.tier-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 6px;
+  font-size: var(--fs-1);
+  font-weight: 700;
+  line-height: 1.4;
+  letter-spacing: var(--ls-label);
+  color: var(--tier-ink);
+  background: color-mix(in srgb, var(--tier) 12%, var(--raised));
+  border: 1px solid color-mix(in srgb, var(--tier) 55%, transparent);
+  border-radius: var(--r-1);
+  white-space: nowrap;
+}
+/* color-mix 미지원 브라우저 폴백 — 등급색이 통째로 사라지는 것만은 막는다 */
+@supports not (color: color-mix(in srgb, red, blue)) {
+  .tier-chip {
+    background: var(--raised);
+    border-color: var(--tier);
+  }
+  .cell:hover:not(.cell--empty) {
+    box-shadow: var(--sh-slot), 0 0 0 2px var(--tier);
+  }
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  font-size: var(--fs-2);
+  color: var(--ink-2);
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: var(--r-1);
+}
+.chip--scroll {
+  color: var(--brass);
+  border-color: var(--brass-dim);
+}
+
+/* ============================================================================
+   7. 툴팁 / 아이템 상세 (§7.4 목업 구조 그대로)
+   ========================================================================= */
+
+.tip {
+  width: var(--tip-w);
+  background: var(--pit); /* bg보다 어두운 유일한 표면 = 아래로 파인 창 */
+  border: 1px solid var(--edge);
+  border-top: 2px solid var(--tier); /* 등급의 두 번째 축 — 칸은 좌측, 툴팁은 상단 */
+  border-radius: var(--r-3);
+  box-shadow: var(--sh-pop);
+  padding: var(--s-4);
+  z-index: var(--z-tooltip);
+}
+.tip--inline {
+  width: 100%;
+}
+
+.tip__name {
+  font-family: var(--font-serif);
+  font-size: var(--fs-6);
+  font-weight: 700;
+  line-height: var(--lh-tight);
+  color: var(--tier); /* 20px/700 = WCAG 대형 텍스트 3:1 기준 통과 */
+  word-break: keep-all;
+}
+.tip__meta {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin-top: 6px;
+}
+.tip__kind {
+  font-size: var(--fs-2);
+  color: var(--ink-2);
+}
+.tip__flavor {
+  font-family: var(--font-serif);
+  font-size: var(--fs-3);
+  color: var(--ink-3);
+  line-height: var(--lh-body);
+  margin-top: var(--s-2);
+  word-break: keep-all;
+}
+.tip__actions {
+  display: flex;
+  gap: var(--s-2);
+  margin-top: var(--s-4);
+}
+
+/* ── 스탯: 값이 세로로 정렬돼야 두 아이템을 비교할 수 있다 ── */
+.stats {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 2px var(--s-4);
+}
+.stats__row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s-2);
+}
+.stats__key {
+  font-size: var(--fs-3);
+  color: var(--ink-2);
+}
+.stats__val {
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--fs-4);
+  font-weight: 600;
+  color: var(--ink);
+}
+
+/* ── 옵션 한 줄 ── */
+.opt {
+  display: flex;
+  gap: var(--s-2);
+  font-size: var(--fs-3);
+  line-height: var(--lh-body);
+  color: var(--ink-2);
+  word-break: keep-all;
+}
+.opt + .opt {
+  margin-top: var(--s-2);
+}
+.opt__glyph {
+  flex: 0 0 auto;
+  color: var(--ok);
+}
+.opt__cond {
+  color: var(--ink-3);
+}
+
+/* ============================================================================
+   8. ★ 각인 (銘) — 이 게임의 유일한 감정 장치
+
+   두 겹으로 만든다:
+     ① 슴베(tang) — 칼의 슴베에 도공이 이름을 새기듯, 툴팁 하단을 본문과
+        다른 재질의 "파인 홈"으로 분리한다. --sh-pit 이 전부다.
+     ② 낙관(落款) — 제작자를 텍스트 한 줄이 아니라 물리적 도장으로 만든다.
+        기울기와 인주 결손 무늬를 닉네임 해시로 뽑기 때문에
+        같은 사람의 도장은 어디서 보든 항상 같은 모양이다.
+        도장이 유니크해야 소유가 성립한다. 렌더는 순수 CSS, 에셋 0바이트.
+
+   절대 규칙 3개
+   ① 제작자 이름에 등급색을 쓰지 않는다. 레전드리를 만든 사람이라고 이름이
+      붉어지지 않는다. brass는 사람, tier는 물건이다.
+   ② 각인은 무한 반짝이지 않는다. 발견 순간 1회 스윕. 무한 루프는 배너 광고다.
+   ③ 각인은 지워지지 않는다. 재료로 소모돼도 결과물에 유래가 남는다.
+   ========================================================================= */
+
+.sigil {
+  position: relative;
+  margin: var(--s-3) calc(-1 * var(--s-4)) calc(-1 * var(--s-4));
+  padding: var(--s-3) var(--s-4);
+  background: var(--pit);
+  box-shadow: var(--sh-pit); /* ← --sh-plate 의 반전. 파인 홈 */
+  border-top: 1px solid var(--line);
+  border-left: 2px solid var(--brass); /* 금 상감 레일 */
+  border-radius: 0 0 var(--r-3) var(--r-3);
+  min-height: 56px;
+}
+.tip--inline .sigil,
+.sigil--standalone {
+  margin: var(--s-3) 0 0;
+  border-radius: var(--r-2);
+}
+
+.sigil__label {
+  font-size: var(--fs-1);
+  letter-spacing: var(--ls-label);
+  color: var(--ink-3);
+}
+/* ★ 위계 역전: 제작자 이름이 툴팁에서 가장 밝은 글자다(12.42:1).
+   보통이면 아이템 이름이 제일 강해야 하지만, 이 게임에서 아이템보다
+   중요한 건 그걸 처음 만든 사람이다. 눈이 먼저 이름으로 간다 */
+.sigil__name {
+  font-family: var(--font-serif);
+  font-size: var(--fs-5);
+  font-weight: 700;
+  letter-spacing: var(--ls-stamp); /* 도장으로 한 글자씩 찍은 간격 */
+  color: var(--brass-hi);
+  text-shadow: var(--sh-engrave);
+  word-break: break-all;
+}
+.sigil__date {
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--fs-2);
+  color: var(--ink-3);
+}
+
+/* 내가 만든 것 — 유일하게 각인이 튀어나온다(--sh-pit 대신 --sh-plate) */
+.sigil--mine {
+  background: linear-gradient(90deg, var(--brass-dim), transparent 62%), var(--pit);
+  box-shadow: var(--sh-plate);
+}
+.sigil__badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: var(--r-1);
+  background: var(--brass);
+  color: var(--bg); /* 8.40:1 */
+  font-size: var(--fs-1);
+  font-weight: 700;
+  letter-spacing: var(--ls-label);
+}
+
+/* 아직 아무도 새기지 않았다 — 회색 빈칸이 곧 초대장이다 */
+.sigil--none {
+  border-left-color: var(--ink-off);
+  border-top: 1px dashed var(--line);
+}
+.sigil--none .sigil__name {
+  color: var(--ink-off);
+  letter-spacing: var(--ls-label);
+  font-family: var(--font);
+  font-weight: 400;
+  font-size: var(--fs-3);
+  text-shadow: none;
+}
+
+/* ── 낙관: 44px 정사각 전각(篆刻). 툴팁 모서리 밖으로 절반 삐져나온다.
+      실제 낙관은 여백에 눌러 찍히지 레이아웃에 정렬되지 않는다.
+      정렬이 깨진 것이 진짜처럼 보이게 하는 장치다 ── */
+.seal {
+  position: absolute;
+  right: -6px;
+  bottom: -6px;
+  width: 44px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--brass);
+  border: 1px solid var(--brass-hi);
+  border-radius: var(--r-1);
+  box-shadow: var(--sh-seal);
+  transform: rotate(var(--tilt, 0deg));
+  color: var(--bg); /* 8.40:1 */
+  font-family: var(--font-serif);
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.05;
+  writing-mode: vertical-rl;
+  text-orientation: upright;
+  letter-spacing: 0.02em;
+  /* 인주는 균일하지 않다. 결손 좌표 3개를 닉네임 해시로 주입한다 */
+  background-image: radial-gradient(
+      circle at var(--sx1, 30%) var(--sy1, 24%),
+      rgba(0, 0, 0, 0.3) 0 1.2px,
+      transparent 1.8px
+    ),
+    radial-gradient(
+      circle at var(--sx2, 68%) var(--sy2, 61%),
+      rgba(0, 0, 0, 0.24) 0 1.6px,
+      transparent 2.2px
+    ),
+    radial-gradient(
+      circle at var(--sx3, 44%) var(--sy3, 82%),
+      rgba(0, 0, 0, 0.2) 0 1.1px,
+      transparent 1.7px
+    );
+  user-select: none;
+}
+.seal--mine {
+  border-color: var(--core);
+  box-shadow: var(--sh-seal), 0 0 16px -3px var(--brass-hi);
+}
+.seal--sm {
+  width: 30px;
+  height: 30px;
+  font-size: 11px;
+}
+
+/* 발견 순간 1회만. 끝나면 클래스를 제거한다 */
+.sigil--new .sigil__name {
+  background: linear-gradient(
+    100deg,
+    var(--brass-hi) 0%,
+    var(--brass-hi) 40%,
+    var(--core) 50%,
+    var(--brass-hi) 60%,
+    var(--brass-hi) 100%
+  );
+  background-size: 300% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: sigil-sweep 900ms var(--e-out) 1;
+}
+.sigil--new .seal {
+  animation: seal-strike 320ms var(--e-strike) 1;
+}
+
+/* ── 계보: 내 창작물이 남의 입력값이 됐다는 증거 (§7.4 · ROYALTY_ON_MATERIAL) ──
+   0이면 줄 자체를 렌더하지 않는다. 0은 실패처럼 보이고 대부분이 0이다 */
+.lineage {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin-top: var(--s-2);
+  font-size: var(--fs-2);
+  color: var(--ink-3);
+}
+.lineage__n {
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--fs-5);
+  font-weight: 700;
+  color: var(--brass);
+}
+/* 숫자는 읽어야 알지만 점은 보면 안다 */
+.lineage__dots {
+  display: flex;
+  gap: 3px;
+}
+.lineage__dot {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: var(--brass);
+  opacity: 0.8;
+}
+
+/* ============================================================================
+   9. 확률 표시 (§8.1 — 도박 UI의 심장)
+   숫자가 바뀌는 걸 보여줘야 지갑이 열린다.
+   숫자는 굴리지 않는다(카운트업 금지). 굴러가는 숫자는 안 믿긴다.
+   대신 확정값으로 즉시 바뀌면서 1회 tick 한다.
+   ========================================================================= */
+
+.prob {
+  display: grid;
+  grid-template-columns: 1fr auto auto auto auto;
+  align-items: baseline;
+  gap: var(--s-2) var(--s-3);
+  padding: var(--s-2) 0;
+}
+.prob + .prob {
+  border-top: 1px solid var(--line);
+}
+.prob__label {
+  font-size: var(--fs-3);
+  color: var(--ink-2);
+}
+.prob__before,
+.prob__after {
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--fs-6);
+  font-weight: 700;
+  min-width: 3.6ch;
+  text-align: right;
+}
+/* 취소선을 긋지 않는다 — 할인 가격표처럼 보인다 */
+.prob__before {
+  color: var(--ink-3);
+  font-weight: 400;
+}
+.prob__arrow {
+  color: var(--ink-3);
+  font-size: var(--fs-3);
+}
+.prob__after {
+  color: var(--ink);
+}
+/* 증감이 아니라 "플레이어에게 유리한가"로 색이 정해진다 */
+.prob__after--good {
+  color: var(--ok);
+}
+.prob__after--bad {
+  color: var(--danger-hi);
+}
+.prob__after--gain {
+  color: var(--brass-hi);
+  text-shadow: var(--sh-engrave);
+}
+.prob__mark {
+  color: var(--brass);
+  font-size: var(--fs-3);
+}
+.prob--tick .prob__after {
+  animation: prob-tick var(--t-3) var(--e-out) 1;
+}
+
+/* 22%(9칸 레전드리)가 얼마나 큰지 숫자만으로는 안 와닿는다 */
+.prob__bar {
+  grid-column: 1 / -1;
+  height: 2px;
+  background: var(--line);
+  border-radius: var(--r-pill);
+  overflow: hidden;
+}
+.prob__bar > i {
+  display: block;
+  height: 100%;
+  width: var(--w, 0%);
+  background: var(--danger);
+  transition: width var(--t-3) var(--e-out);
+}
+.prob--hot {
+  background: rgba(240, 85, 79, 0.07);
+  box-shadow: inset 2px 0 0 var(--danger);
+}
+
+/* ============================================================================
+   10. 탭 · 검색 · 입력
+   ========================================================================= */
+
+.tabs {
+  display: flex;
+  gap: 2px;
+  border-bottom: 1px solid var(--line);
+}
+.tab {
+  position: relative;
+  min-width: 84px;
+  padding: 10px var(--s-3);
+  font-size: var(--fs-4);
+  font-weight: 600;
+  color: var(--ink-3);
+  text-align: center;
+  border-bottom: 2px solid transparent;
+  transition: color var(--t-1) var(--e-out);
+}
+/* weight 변경으로 폭이 밀리는 것을 min-width 로 막는다 */
+.tab:hover {
+  color: var(--ink-2);
+  border-bottom-color: var(--line);
+}
+.tab[aria-selected="true"] {
+  color: var(--ink);
+  font-weight: 700;
+  border-bottom-color: var(--brass);
+}
+.tab__count {
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--fs-2);
+  color: var(--ink-3);
+  margin-left: 5px;
+}
+
+.field {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  padding: 0 var(--s-3);
+  background: var(--pit); /* 입력창은 파인 자국이므로 패널보다 어둡다 */
+  border: 1px solid var(--control); /* 3.53:1 ✓ */
+  border-radius: var(--r-3);
+  box-shadow: var(--sh-carve);
+  transition: border-color var(--t-1) var(--e-out);
+}
+.field:focus-within {
+  border-color: var(--brass-hi);
+  box-shadow: var(--sh-carve), var(--sh-focus);
+}
+.field__glyph {
+  flex: 0 0 auto;
+  color: var(--ink-3);
+  font-size: var(--fs-4);
+}
+.field__input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 12px 0;
+  font-size: var(--fs-5);
+  background: none;
+  border: 0;
+  outline: none;
+  color: var(--ink);
+}
+.field__input:focus-visible {
+  box-shadow: none;
+}
+/* placeholder 를 흐리게 하는 관행이 여기서는 접근성 위반이 된다. ink-3 이 하한(6.14:1) */
+.field__input::placeholder {
+  color: var(--ink-3);
+}
+.field__count {
+  flex: 0 0 auto;
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--fs-2);
+  color: var(--ink-3);
+}
+
+.select {
+  height: 36px;
+  padding: 0 var(--s-3);
+  background: var(--raised);
+  color: var(--ink-2);
+  border: 1px solid var(--control);
+  border-radius: var(--r-3);
+  font-size: var(--fs-3);
+}
+
+/* ============================================================================
+   11. 빈 상태 · 토스트
+   ========================================================================= */
+
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-2);
+  padding: var(--s-7) var(--s-4);
+  text-align: center;
+  color: var(--ink-3);
+  border: 1px dashed var(--line);
+  border-radius: var(--r-3);
+  background: var(--pit);
+  box-shadow: var(--sh-carve);
+}
+.empty__msg {
+  font-size: var(--fs-4);
+  color: var(--ink-2);
+}
+.empty__hint {
+  font-size: var(--fs-3);
+  color: var(--ink-3);
+}
+
+.toast {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  padding: var(--s-3) var(--s-4);
+  background: var(--surface);
+  border: 1px solid var(--edge);
+  border-left: 3px solid var(--brass);
+  border-radius: var(--r-3);
+  box-shadow: var(--sh-pop);
+  font-size: var(--fs-3);
+  color: var(--ink);
+  z-index: var(--z-toast);
+  animation: rise var(--t-2) var(--e-out) 1;
+}
+
+/* ============================================================================
+   12. 대장간 연출 (§8.5 — LLM 대기 2~5초를 게임 콘텐츠로)
+
+   막1 가열 "AI가 이름을 읽는다" → 막2 검증 200판 → 막3 각인
+   ★ 막1에서 등급 테두리를 탈색시키는 것이 이 팔레트의 핵심 방어다.
+     ember(20°)와 unique(31°)는 사실상 같은 색인데, 가열이 시작되는 순간
+     등급색이 화면에서 사라지므로 둘이 한 프레임에 공존하지 않는다.
+   ========================================================================= */
+
+.forge-stage {
+  position: relative;
+  min-height: 240px;
+}
+
+.cell--heating {
+  animation: heat var(--t-forge) var(--e-out) both;
+  animation-delay: calc(var(--i, 0) * 55ms);
+  border-color: var(--line) !important; /* ← 등급 탈색 */
+  --rail: var(--line);
+}
+
+/* 이 게임은 "이름을 읽는" 게임이다. 대기 중 화면에 읽히는 이름들이 있어야 한다.
+   여기서 스피너를 쓰면 게임의 주장을 스스로 부정하는 것이다 */
+.reading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  font-family: var(--font-serif);
+  font-size: var(--fs-3);
+  color: var(--ink-3);
+}
+.reading__item {
+  animation: rise var(--t-2) var(--e-out) both;
+  animation-delay: calc(var(--i, 0) * 55ms);
+}
+
+/* ── 200판 그래프. 200개가 컨테이너를 균등 분할한다 ── */
+.sim {
+  display: flex;
+  align-items: flex-end;
+  gap: 1px;
+  position: relative;
+  height: 96px;
+  padding: var(--s-2) 0;
+  background: var(--pit);
+  box-shadow: var(--sh-carve);
+  border-radius: var(--r-2);
+}
+.sim > i {
+  flex: 1 1 0;
+  min-width: 0;
+  height: var(--h, 10%);
+  background: var(--ok);
+  transform-origin: bottom;
+  animation: bar-rise 180ms var(--e-out) both;
+  animation-delay: calc(var(--i, 0) * 7ms);
+}
+.sim > i.out {
+  background: var(--warn);
+}
+/* 밴드(SIM_BAND)가 깔려 있어야 "막대가 띠 안으로 좁혀지는 것" = 수렴이 보인다 */
+.sim__band {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: var(--band-top, 20%);
+  height: var(--band-h, 40%);
+  background: rgba(79, 201, 138, 0.08);
+  border-top: 1px dashed rgba(79, 201, 138, 0.35);
+  border-bottom: 1px dashed rgba(79, 201, 138, 0.35);
+  pointer-events: none;
+}
+.sim__counter {
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--fs-6);
+  color: var(--ink);
+  letter-spacing: 0.12em;
+}
+.sim__counter small {
+  color: var(--ink-3);
+  font-size: var(--fs-3);
+}
+
+/* ── 막3: 결과 이름이 음각으로 찍힌다 ── */
+.forge-result {
+  font-family: var(--font-serif);
+  font-size: var(--fs-9);
+  font-weight: 700;
+  line-height: var(--lh-tight);
+  color: var(--tier);
+  text-align: center;
+  animation: stamp 320ms var(--e-strike) both;
+  word-break: keep-all;
+}
+.forge-banner {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  padding: 4px var(--s-3);
+  font-size: var(--fs-2);
+  letter-spacing: var(--ls-label);
+  color: var(--brass-hi);
+  border: 1px solid var(--brass-dim);
+  border-radius: var(--r-pill);
+  box-shadow: var(--sh-ember);
+}
+/* 불성립은 무섭게 생기면 안 된다 — 실험 장려가 이 게임의 생명선이다(§8.3) */
+.forge-nonsense {
+  display: inline-block;
+  padding: 6px var(--s-4);
+  font-size: var(--fs-5);
+  letter-spacing: var(--ls-stamp);
+  color: var(--ink-3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-2);
+  transform: rotate(-3deg);
+}
+
+/* ============================================================================
+   13. HUD (§17.1 #3) — 이 시스템의 유일한 예외
+   Phaser 캔버스 위에 뜨므로 배경 대비를 계산할 수 없다.
+   반투명을 포기하고 불투명 칩 위에 올린다. 그 위 대비는 실측:
+   ink 15.96 / ink-3 6.14 / danger-hi 7.85 / brass 8.76 (on #0b0a08)
+   ========================================================================= */
+
+.hud {
+  position: absolute;
+  z-index: var(--z-hud);
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  padding: 6px var(--s-3);
+  background: var(--pit);
+  border: 1px solid var(--edge);
+  border-radius: var(--r-3);
+  font-size: var(--fs-3);
+  color: var(--ink);
+}
+.hud__num {
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+.hud--alert {
+  border-color: var(--danger);
+  color: var(--danger-hi);
+  animation: pulse 1.6s infinite;
+}
+
+.bar {
+  height: 8px;
+  background: var(--pit);
+  border: 1px solid var(--edge);
+  border-radius: var(--r-pill);
+  overflow: hidden;
+}
+.bar > i {
+  display: block;
+  height: 100%;
+  width: var(--w, 100%);
+  background: var(--danger);
+  transition: width var(--t-2) var(--e-out);
+}
+
+/* ============================================================================
+   14. 키프레임
+   ========================================================================= */
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes bar-rise {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+@keyframes heat {
+  0% {
+    background: var(--raised);
+    box-shadow: var(--sh-slot);
+  }
+  55% {
+    background: var(--ember-deep);
+    box-shadow: var(--sh-slot), var(--sh-ember);
+  }
+  100% {
+    background: var(--ember-deep);
+    box-shadow: var(--sh-slot), var(--sh-ember);
+  }
+}
+@keyframes sigil-sweep {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+@keyframes seal-strike {
+  from {
+    transform: scale(2.4) rotate(-14deg);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1) rotate(var(--tilt, 0deg));
+    opacity: 1;
+  }
+}
+@keyframes stamp {
+  from {
+    opacity: 0;
+    letter-spacing: 0.6em;
+  }
+  to {
+    opacity: 1;
+    letter-spacing: var(--ls-title);
+  }
+}
+@keyframes prob-tick {
+  0% {
+    transform: translateY(0);
+  }
+  35% {
+    transform: translateY(-3px);
+    color: var(--brass-hi);
+  }
+  100% {
+    transform: translateY(0);
+  }
+}
+@keyframes pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.55;
+  }
+}
+@keyframes shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  25% {
+    transform: translateX(-3px);
+  }
+  75% {
+    transform: translateX(3px);
+  }
+}

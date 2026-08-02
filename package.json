@@ -19,7 +19,9 @@
     "test": "vitest run",
     "db:init": "tsx tools/seedDb.ts",
     "prebake": "tsx tools/prebake.ts",
-    "verify:sprites": "tsx tools/verifySprites.ts"
+    "verify:sprites": "tsx tools/verifySprites.ts",
+    "test:e2e": "playwright test",
+    "test:e2e:ui": "playwright test --ui"
   },
   "dependencies": {
     "@anthropic-ai/sdk": ">=0.30.0",
@@ -29,6 +31,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^1.9.0",
+    "@playwright/test": "^1.62.1",
     "@types/node": "^24.0.0",
     "concurrently": "^9.0.0",
     "esbuild": "^0.28.1",

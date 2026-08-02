@@ -1,32 +1,33 @@
 import Phaser from 'phaser';
+import { ensureMobTextures, ensurePlayerTextures } from '../render/MobComposer';
 
 /**
- * 에셋 로드 + 임시 텍스처 생성.
- * 소유: P3
+ * 텍스처 생성. 소유: P3
  *
- * 아직 스프라이트가 없으므로 도형으로 텍스처를 만들어 쓴다.
- * 실제 에셋이 들어오면 preload()에서 load.atlas(...)로 교체한다.
+ * 외부 이미지·CDN 금지 규칙 때문에 모든 그림은 코드로 만든다.
+ * 여기서 한 번만 굽고, 이후 씬은 키로만 참조한다.
  */
 export class BootScene extends Phaser.Scene {
   constructor() {
     super('Boot');
   }
 
-  preload(): void {
-    // TODO(P1): 무기·몹 아틀라스 로드
-    //   this.load.atlas('weapons', 'assets/sprites/weapons.png', 'assets/sprites/weapons.json');
-  }
-
   create(): void {
+    // 단색 폴백. 아래 ensure*Textures 가 같은 키를 덮어써도 안전하도록 먼저 만든다
     this.makeRect('px-player', 28, 40, 0xd9c9a3);
     this.makeRect('px-ground', 64, 16, 0x3a332b);
     this.makeRect('px-mob', 24, 24, 0xa05a4a);
 
+    // ★ 이 두 줄이 없으면 몹 8종이 전부 missing-texture(초록 사각형)로 뜬다.
+    //   ensurePlayerTextures 는 'px-player' 를 의도적으로 덮어쓰므로 makeRect 뒤여야 한다.
+    ensureMobTextures(this);
+    ensurePlayerTextures(this);
+
     this.scene.start('Title');
   }
 
-  /** 단색 사각형 텍스처를 만든다 (에셋 없이 개발을 시작하기 위한 임시 수단) */
   private makeRect(key: string, w: number, h: number, color: number): void {
+    if (this.textures.exists(key)) return;
     const g = this.add.graphics();
     g.fillStyle(color, 1);
     g.fillRect(0, 0, w, h);

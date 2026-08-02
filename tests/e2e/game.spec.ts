@@ -1,0 +1,192 @@
+import { expect, test } from '@playwright/test';
+import {
+  collectErrors,
+  enterGame,
+  login,
+  overlayDensity,
+  overlayOpen,
+  rendererType,
+  shotDiff,
+  shotStats,
+} from './helpers';
+
+/**
+ * 개발문서/08_체크리스트.md 의 [A] 항목을 실제로 검증한다.
+ * 테스트 이름 앞 대괄호가 체크리스트 ID다.
+ *
+ * ⚠️ 로비는 오버레이로 뜨는 게 정상이다. 인게임 테스트는 반드시 enterGame() 으로
+ *    로비를 통과한 뒤 캔버스를 만져야 한다. (1차 실행에서 이걸 몰라 전부 오탐이 났다)
+ */
+
+test.describe('A. 부팅·인증', () => {
+  test('[A1][A2] 에러 없이 로드되고 타이틀이 뜬다', async ({ page }) => {
+    const errors = collectErrors(page);
+    await page.goto('/');
+    await expect(page.locator('#nick')).toBeVisible({ timeout: 15_000 });
+    expect(errors, `콘솔 에러:\n${errors.join('\n')}`).toHaveLength(0);
+  });
+
+  test('[A3][A4][A5] 닉네임 입력 → 계정 생성 → 토큰 저장', async ({ page }) => {
+    await login(page, '무성');
+    const stored = await page.evaluate(() => ({
+      token: localStorage.getItem('sinsakkyo.token'),
+      nick: localStorage.getItem('sinsakkyo.nick'),
+    }));
+    expect(stored.token, '토큰 미저장').toBeTruthy();
+    expect(stored.nick, '태그가 안 붙음').toMatch(/#\d{4}$/);
+  });
+
+  test('[A6] 새로고침 시 타이틀을 건너뛴다', async ({ page }) => {
+    await login(page, '복귀');
+    await page.reload();
+    await page.waitForTimeout(4000);
+    const titleVisible = await page.locator('#nick').isVisible().catch(() => false);
+    expect(titleVisible, '자동 복귀 실패 — 타이틀이 다시 떴다').toBe(false);
+  });
+
+  test('[A7] 잘못된 닉네임을 거부한다', async ({ page }) => {
+    await page.goto('/');
+    // maxlength 때문에 길이 초과는 입력이 안 된다. # 는 서버가 거부한다.
+    await page.locator('#nick').fill('has#tag');
+    await page.locator('#go').click();
+    await page.waitForTimeout(2500);
+    const stillOnTitle = await page.locator('#nick').isVisible().catch(() => false);
+    expect(stillOnTitle, '# 가 든 닉이 통과됐다').toBe(true);
+  });
+});
+
+test.describe('B. 화면 전환', () => {
+  test('[B1][B2] 로그인 → 로비 → 전투까지 실제로 이어진다', async ({ page }) => {
+    const scenes = await enterGame(page, '흐름');
+    console.log('진입 후 활성 씬:', JSON.stringify(scenes));
+    expect(scenes, 'Stage 씬에 도달하지 못했다').toContain('Stage');
+  });
+
+  test('[B7] 전투 진입 후 오버레이가 닫혀 캔버스를 만질 수 있다', async ({ page }) => {
+    await enterGame(page, '오버레이');
+    const open = await overlayOpen(page);
+    expect(open, '전투 중인데 오버레이가 캔버스를 덮고 있다').toBe(false);
+  });
+});
+
+test.describe('C. 인게임 ★핵심', () => {
+  test('[C1] 화면에 실제로 무언가 그려진다 (스크린샷 근거)', async ({ page }) => {
+    await enterGame(page, '전투');
+    await page.waitForTimeout(2500);
+    const r = await rendererType(page);
+    const s = await shotStats(page);
+    console.log(`렌더러=${r} · 스크린샷 ${s.bytes}바이트 · 단색추정=${s.looksBlank}`);
+    expect(s.looksBlank, `화면이 사실상 단색이다 (PNG ${s.bytes}바이트)`).toBe(false);
+  });
+
+  test('[C3] 화면이 스스로 움직인다 (몹 AI 근거)', async ({ page }) => {
+    await enterGame(page, '이동');
+    const d = await shotDiff(page, 2500);
+    console.log(`2.5초간 화면 변화율: ${(d * 100).toFixed(2)}%`);
+    expect(d, '화면 정지 — 몹이 안 움직이거나 스폰되지 않음').toBeGreaterThan(0.001);
+  });
+
+  test('[C6][C7] 공격 입력이 화면을 바꾼다', async ({ page }) => {
+    await enterGame(page, '공격');
+    const before = await page.locator('canvas').screenshot();
+    for (let i = 0; i < 8; i++) {
+      await page.keyboard.press('j');
+      await page.waitForTimeout(100);
+    }
+    const after = await page.locator('canvas').screenshot();
+    const changed = before.length !== after.length || !before.equals(after);
+    console.log(`공격 전 ${before.length}바이트 → 후 ${after.length}바이트, 변화=${changed}`);
+    expect(changed, '공격해도 화면에 아무 변화가 없다').toBe(true);
+  });
+
+  test('[C16] 이동하면 화면이 스크롤된다', async ({ page }) => {
+    await enterGame(page, '스크롤');
+    const before = await page.locator('canvas').screenshot();
+    await page.keyboard.down('ArrowRight');
+    await page.waitForTimeout(1800);
+    await page.keyboard.up('ArrowRight');
+    const after = await page.locator('canvas').screenshot();
+    const changed = before.length !== after.length || !before.equals(after);
+    console.log(`이동 전 ${before.length}바이트 → 후 ${after.length}바이트, 변화=${changed}`);
+    expect(changed, '이동해도 화면이 그대로 — 카메라가 안 따라감').toBe(true);
+  });
+
+  test('[I5] 플레이 중 콘솔 에러가 없다', async ({ page }) => {
+    const errors = collectErrors(page);
+    await enterGame(page, '에러체크');
+    for (const k of ['ArrowRight', 'j', 'k', 'ArrowLeft', 'Space', 'j']) {
+      await page.keyboard.press(k);
+      await page.waitForTimeout(250);
+    }
+    await page.waitForTimeout(1500);
+    expect(errors, `런타임 에러:\n${errors.slice(0, 10).join('\n')}`).toHaveLength(0);
+  });
+});
+
+test.describe('D. 대장간 · E. 인벤토리 (인게임 접근)', () => {
+  test('[E1] 전투 중 I 키로 인벤토리가 열린다', async ({ page }) => {
+    await enterGame(page, '인벤');
+    await page.keyboard.press('i');
+    await page.waitForTimeout(1500);
+    expect(await overlayOpen(page), 'I 키를 눌러도 인벤토리가 안 열린다').toBe(true);
+  });
+
+  test('[D1] 전투 중 F 키로 대장간이 열린다', async ({ page }) => {
+    await enterGame(page, '대장간');
+    await page.keyboard.press('f');
+    await page.waitForTimeout(1500);
+    const info = await page.evaluate(() => {
+      const root = document.getElementById('ui-overlay');
+      return {
+        open: root?.classList.contains('open') ?? false,
+        text: (root?.textContent ?? '').slice(0, 120),
+      };
+    });
+    console.log('F 키 결과:', JSON.stringify(info));
+    expect(info.open && /대장간|벼리기|조합/.test(info.text), '인게임 대장간 미구현').toBe(true);
+  });
+
+  test('[G3] 인벤토리 화면 밀도', async ({ page }) => {
+    await enterGame(page, '밀도');
+    await page.keyboard.press('i');
+    await page.waitForTimeout(1500);
+    const d = await overlayDensity(page);
+    console.log('인벤토리 밀도:', JSON.stringify(d));
+    expect(d, '인벤토리가 안 열려 측정 불가').not.toBeNull();
+    if (d) {
+      expect(d.panels, `패널 ${d.panels}개 (하드룰 ≤2)`).toBeLessThanOrEqual(2);
+      expect(d.buttons, `버튼 ${d.buttons}개 (하드룰 ≤3)`).toBeLessThanOrEqual(3);
+    }
+  });
+
+  test('[G1] 로비 화면 밀도', async ({ page }) => {
+    await login(page, '로비밀도');
+    await page.locator('#lb-enter').waitFor({ state: 'visible', timeout: 15_000 });
+    const d = await overlayDensity(page);
+    console.log('로비 밀도:', JSON.stringify(d));
+    expect(d).not.toBeNull();
+    if (d) {
+      expect(d.panels, `패널 ${d.panels}개 (하드룰 ≤2)`).toBeLessThanOrEqual(2);
+      expect(d.buttons, `버튼 ${d.buttons}개 (하드룰 ≤3)`).toBeLessThanOrEqual(3);
+    }
+  });
+});
+
+test.describe('E. 아바타 착용', () => {
+  test('[E7][E11] 인벤토리에서 착용 액션이 존재한다', async ({ page }) => {
+    await enterGame(page, '착용');
+    await page.keyboard.press('i');
+    await page.waitForTimeout(1500);
+    const found = await page.evaluate(() => {
+      const root = document.getElementById('ui-overlay');
+      if (!root) return { equip: 0, avatarTab: false };
+      const txt = root.textContent ?? '';
+      return {
+        equip: root.querySelectorAll('[data-act="equip"], [data-act="wear"]').length,
+        avatarTab: /아바타/.test(txt),
+      };
+    });
+    console.log('착용 UI:', JSON.stringify(found));
+    expect(found.equip, '착용 버튼(data-act=equip)이 하나도 없다').toBeGreaterThan(0);
+  });
+});
