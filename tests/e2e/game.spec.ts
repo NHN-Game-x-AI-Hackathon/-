@@ -154,6 +154,48 @@ test.describe('D. 대장간 · E. 인벤토리 (인게임 접근)', () => {
     expect(info.open && /대장간|벼리기|조합/.test(info.text), '인게임 대장간 미구현').toBe(true);
   });
 
+  test('[D2][D3] 대장간을 열면 전투가 멈추고, 닫으면 이어서 싸운다', async ({ page }) => {
+    await enterGame(page, '일시정지');
+
+    const paused = async () =>
+      page.evaluate(() => {
+        const g = (
+          window as unknown as {
+            game?: { scene?: { scenes?: Array<{ scene: { key: string; isPaused(): boolean } }> } };
+          }
+        ).game;
+        return (g?.scene?.scenes ?? []).some((s) => s.scene.key === 'Stage' && s.scene.isPaused());
+      });
+
+    expect(await paused(), '열기 전인데 이미 멈춰 있다').toBe(false);
+
+    await page.keyboard.press('f');
+    await page.waitForTimeout(1200);
+    expect(await paused(), '대장간이 열렸는데 전투가 계속 돈다 — 열어둔 채 맞아 죽는다').toBe(true);
+
+    // 닫으면 restart 가 아니라 resume 이어야 한다. restart 면 이번 판 진행이 날아간다
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(1200);
+    const after = await page.evaluate(() => {
+      const g = (
+        window as unknown as {
+          game?: {
+            scene?: { scenes?: Array<{ scene: { key: string; isPaused(): boolean } }> };
+          };
+        }
+      ).game;
+      const s = (g?.scene?.scenes ?? []).find((v) => v.scene.key === 'Stage');
+      const root = document.getElementById('ui-overlay');
+      return {
+        paused: s?.scene.isPaused() ?? true,
+        overlayOpen: root?.classList.contains('open') ?? false,
+      };
+    });
+    console.log('닫은 뒤:', JSON.stringify(after));
+    expect(after.overlayOpen, '닫았는데 오버레이가 남아 있다').toBe(false);
+    expect(after.paused, '닫았는데 전투가 멈춘 채다 — 게임이 얼어붙는다').toBe(false);
+  });
+
   test('[G3] 인벤토리 화면 밀도', async ({ page }) => {
     await enterGame(page, '밀도');
     await page.keyboard.press('i');
