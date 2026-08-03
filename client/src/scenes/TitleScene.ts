@@ -102,6 +102,6 @@ export class TitleScene extends Phaser.Scene {
 
   private enterGame(nick: string): void {
     overlay.close();
-    this.scene.start('Stage', { nick });
+    this.scene.start('Lobby', { nick });
   }
 }

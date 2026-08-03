@@ -36,3 +36,8 @@ Thumbs.db
 # 임시
 .cache/
 *.tmp
+
+# Playwright 산출물 — 스크린샷·트레이스는 커밋하지 않는다
+test-results/
+playwright-report/
+tests/report.json

@@ -30,6 +30,11 @@ export const PLAYER_BASE: Stats = {
 };
 
 export const STARTER_WEAPON_ATK = 5;
+/**
+ * GDD 시작 상태의 "기본검". 실제 원형 id 다 —
+ * 서버 DB(tools/seedDb.ts)에도 같은 id 로 들어 있어야 이 검을 대장간에 넣을 수 있다.
+ */
+export const STARTER_WEAPON_ID = 'wpn_rusty_trainer';
 export const MOVE_SPEED_PX = 220;
 export const DASH_DISTANCE_PX = 160;
 export const DASH_IFRAMES = 8;

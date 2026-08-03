@@ -1,0 +1,264 @@
+/**
+ * LLM 출력 검증기. 소유: P2
+ *
+ * ★ 원칙: **LLM 출력은 적대적 입력으로 취급한다.**
+ *
+ * 스키마는 "필드가 있는가 / 열거값인가"까지만 막는다. 범위·총량·중복·금칙어는
+ * 전부 여기서 막아야 한다. 여기가 뚫리면 magnitude 999 짜리 장비가 나오고,
+ * 그 순간 게임의 밸런스는 물론 "AI가 만들고 엔진이 검증한다"는 주장 자체가 거짓이 된다.
+ */
+
+import { OPTION_COUNT, POINT_VALUE, POWER_BUDGET, ROLL_MIN_SHARE } from '@shared/constants';
+import { clampOption, clampToBudget, seededRng } from '@shared/formula';
+import { bandVerdict, simulate } from '@shared/sim/simulate';
+import {
+  type Condition,
+  type Effect,
+  type Option,
+  type SimReport,
+  type Stats,
+  type Tier,
+  type Trigger,
+  type Visual,
+  type WeaponClass,
+  ZERO_STATS,
+} from '@shared/types';
+import type { LlmForgeOutput } from './schema';
+
+const VALID_CATEGORIES: readonly WeaponClass[] = ['sword', 'greatsword', 'dagger'];
+const TRIGGERS: readonly Trigger[] = [
+  'on_hit',
+  'on_crit',
+  'on_kill',
+  'on_dodge',
+  'on_damaged',
+  'on_hp_below',
+];
+const EFFECTS: readonly Effect[] = [
+  'damage',
+  'aoe_burst',
+  'heal',
+  'shield',
+  'buff_atk',
+  'buff_speed',
+  'slow',
+  'dot',
+  'chain',
+  'lifesteal',
+  'knockback',
+];
+
+/** 스프라이트 부품 개수. 범위를 못 거는 visual id 를 여기로 접는다 */
+const VISUAL_PARTS = { blade: 8, hilt: 6, palette: 10, motif: 6 } as const;
+
+/** 이름에 들어가면 게임의 톤이 깨지는 것들 */
+const NAME_BANNED = [
+  '레벨',
+  'lv',
+  'Lv',
+  'LV',
+  '등급',
+  '티어',
+  'tier',
+  '강화',
+  '+1',
+  '+2',
+  '+3',
+  'null',
+  'undefined',
+];
+
+export interface VerifyOk {
+  ok: true;
+  name: string;
+  tier: Tier;
+  weaponClass: WeaponClass;
+  options: Option[];
+  stats: Stats;
+  visual: Visual;
+  flavorKo: string;
+  sim: SimReport;
+}
+
+export interface VerifyFail {
+  ok: false;
+  reasonKo: string;
+}
+
+export type VerifyResult = VerifyOk | VerifyFail;
+
+// ── 이름 ───────────────────────────────────────
+
+/** 제어문자·금칙어·길이. 통과 못 하면 null — 이름이 없으면 원형을 만들지 않는다 */
+export function sanitizeName(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const cleaned = [...raw]
+    .filter((ch) => {
+      const c = ch.codePointAt(0) ?? 0;
+      if (c <= 0x1f || c === 0x7f) return false;
+      if (c >= 0x200b && c <= 0x200d) return false;
+      return true;
+    })
+    .join('')
+    .trim()
+    .replace(/\s+/g, ' ');
+
+  if (cleaned.length < 2 || cleaned.length > 16) return null;
+  const lower = cleaned.toLowerCase();
+  if (NAME_BANNED.some((w) => lower.includes(w.toLowerCase()))) return null;
+  return cleaned;
+}
+
+// ── 옵션 ───────────────────────────────────────
+
+function toCondition(raw: LlmForgeOutput['options'][number]['condition']): Condition | null {
+  if (raw === null || typeof raw !== 'object') return null;
+  const type = raw.type;
+  const op = raw.op;
+  if (type !== 'hp_ratio' && type !== 'enemy_count' && type !== 'combo_count') return null;
+  if (op !== 'lt' && op !== 'gt') return null;
+  if (typeof raw.value !== 'number' || !Number.isFinite(raw.value)) return null;
+  return { type, op, value: raw.value };
+}
+
+/** 열거값 밖이면 통째로 버린다. 억지로 보정하면 의도하지 않은 효과가 붙는다 */
+function toOption(raw: LlmForgeOutput['options'][number]): Option | null {
+  const trigger = TRIGGERS.find((t) => t === raw.trigger);
+  const effect = EFFECTS.find((e) => e === raw.effect);
+  if (!trigger || !effect) return null;
+  if (!Number.isFinite(raw.magnitude)) return null;
+
+  // ★ 스키마가 못 막는 부분. 여기가 실질적인 상한이다
+  return clampOption({
+    trigger,
+    condition: toCondition(raw.condition),
+    effect,
+    magnitude: raw.magnitude,
+    durationMs: Number.isFinite(raw.duration_ms) ? raw.duration_ms : 0,
+    cooldownMs: Number.isFinite(raw.cooldown_ms) ? raw.cooldown_ms : 0,
+    flavorKo: typeof raw.flavor_ko === 'string' ? raw.flavor_ko.slice(0, 60) : '',
+  });
+}
+
+// ── 스탯 롤 ────────────────────────────────────
+
+/** 등급 예산을 2~4개 스탯에 나눈다. 결정적 시드라 같은 조합은 같은 결과가 나온다 */
+export function rollStats(tier: Tier, seed: string): Stats {
+  const rng = seededRng(seed);
+  const budget = POWER_BUDGET[tier];
+  const [minC, maxC] = [2, 4];
+  const count = minC + Math.floor(rng() * (maxC - minC + 1));
+
+  // atk 는 항상 포함한다. 공격력이 0인 무기는 아무리 옵션이 좋아도 못 쓴다
+  const pool: (keyof Stats)[] = ['hp', 'def', 'crit', 'critDmg', 'atkSpd'];
+  const picked: (keyof Stats)[] = ['atk'];
+  while (picked.length < count && pool.length > 0) {
+    const i = Math.floor(rng() * pool.length);
+    picked.push(pool.splice(i, 1)[0] as keyof Stats);
+  }
+
+  // 최소 지분을 먼저 떼고 나머지를 랜덤 분배 — 안 그러면 0에 가까운 스탯이 붙는다
+  const weights = picked.map(() => ROLL_MIN_SHARE + rng());
+  const sum = weights.reduce((a, b) => a + b, 0);
+
+  const out: Stats = { ...ZERO_STATS };
+  picked.forEach((k, i) => {
+    const share = ((weights[i] as number) / sum) * budget;
+    out[k] = Math.round((share / POINT_VALUE[k]) * 10) / 10;
+  });
+  return clampToBudget(out, tier);
+}
+
+// ── 본체 ───────────────────────────────────────
+
+/**
+ * @param seed 조합 키. 같은 조합은 항상 같은 수치가 나와야 캐시가 의미를 갖는다
+ */
+export function verify(raw: LlmForgeOutput, seed: string): VerifyResult {
+  if (raw.verdict === 'nonsense') {
+    return { ok: false, reasonKo: sanitizeReason(raw.reason_ko) };
+  }
+
+  // 1. 카테고리 — 스키마가 이미 막지만 이중 방어
+  const weaponClass = VALID_CATEGORIES.find((c) => c === raw.category);
+  if (!weaponClass) return { ok: false, reasonKo: '대장장이가 형태를 잡지 못했다.' };
+
+  // 2. 이름
+  const name = sanitizeName(raw.result_name);
+  if (name === null) return { ok: false, reasonKo: '이 조합에 붙일 이름을 찾지 못했다.' };
+
+  // 3. 옵션 — 개수 상한은 등급이 정한다
+  const tier = normalizeTier(raw.tier_hint);
+  const maxOptions = (OPTION_COUNT[tier]?.[1] ?? 3) as number;
+  const options = raw.options
+    .slice(0, Math.min(3, maxOptions))
+    .map(toOption)
+    .filter((o): o is Option => o !== null);
+
+  // 4. 스탯 롤 + 예산 클램프
+  const stats = rollStats(tier, seed);
+
+  // 5. 셀프플레이 — 밴드 밖이면 magnitude 를 깎아 재시뮬 (최대 3회)
+  const corrected = correctUntilInBand({ stats, options, weaponClass }, seed);
+  if (!corrected.sim.passed) {
+    return { ok: false, reasonKo: '벼려냈지만 균형을 잃어 부서졌다.' };
+  }
+
+  return {
+    ok: true,
+    name,
+    tier,
+    weaponClass,
+    options: corrected.options,
+    stats,
+    visual: normalizeVisual(raw.visual),
+    flavorKo: typeof raw.flavor_ko === 'string' ? raw.flavor_ko.slice(0, 80) : '',
+    sim: corrected.sim,
+  };
+}
+
+/**
+ * 밴드를 벗어나면 옵션 계수만 조정한다. 스탯은 등급 예산이 이미 잡고 있어
+ * 여기서 또 건드리면 등급과 실제 성능이 어긋난다.
+ */
+function correctUntilInBand(
+  input: { stats: Stats; options: Option[]; weaponClass: WeaponClass },
+  seed: string,
+): { options: Option[]; sim: SimReport } {
+  let options = input.options;
+  let sim = simulate({ ...input, options }, undefined, seed);
+
+  for (let i = 0; i < 3 && !sim.passed; i++) {
+    const verdict = bandVerdict(sim);
+    if (verdict === 'ok') break;
+    const k = verdict === 'too_strong' ? 0.7 : 1.3;
+    options = options.map((o) => clampOption({ ...o, magnitude: o.magnitude * k }));
+    sim = simulate({ ...input, options }, undefined, seed);
+  }
+  return { options, sim };
+}
+
+function normalizeTier(raw: unknown): Tier {
+  const t = ['common', 'rare', 'epic', 'unique', 'legendary'].find((v) => v === raw);
+  return (t ?? 'common') as Tier;
+}
+
+/** 범위를 못 거니 부품 개수로 접는다. 음수·거대값·소수 모두 안전하게 들어온다 */
+function normalizeVisual(v: LlmForgeOutput['visual']): Visual {
+  const fold = (n: unknown, mod: number): number => {
+    const x = typeof n === 'number' && Number.isFinite(n) ? Math.floor(Math.abs(n)) : 0;
+    return x % mod;
+  };
+  return {
+    bladeId: fold(v?.blade_id, VISUAL_PARTS.blade),
+    hiltId: fold(v?.hilt_id, VISUAL_PARTS.hilt),
+    paletteId: fold(v?.palette_id, VISUAL_PARTS.palette),
+    motifId: fold(v?.motif_id, VISUAL_PARTS.motif),
+  };
+}
+
+/** 사유는 그대로 사용자에게 보이므로 길이와 제어문자를 자른다 */
+export function sanitizeReason(raw: unknown): string {
+  if (typeof raw !== 'string' || raw.trim() === '') return '이 조합은 의미가 통하지 않는다.';
+  return raw.trim().replace(/\s+/g, ' ').slice(0, 80);
+}
