@@ -1,7 +1,9 @@
 import { expect, test } from '@playwright/test';
 import {
   collectErrors,
+  combatState,
   enterGame,
+  fightUntilEquipped,
   login,
   overlayDensity,
   overlayOpen,
@@ -175,6 +177,56 @@ test.describe('D. 대장간 · E. 인벤토리 (인게임 접근)', () => {
       expect(d.panels, `패널 ${d.panels}개 (하드룰 ≤2)`).toBeLessThanOrEqual(2);
       expect(d.buttons, `버튼 ${d.buttons}개 (하드룰 ≤3)`).toBeLessThanOrEqual(3);
     }
+  });
+});
+
+test.describe('E9. 착용이 전투에 반영된다 ★', () => {
+  test('[E9] 인벤에서 해제하면 전투 스탯이 실제로 바뀐다', async ({ page }) => {
+    test.setTimeout(75_000); // 드랍이 뜰 때까지 실제로 싸우므로 기본 30초로는 부족하다
+    await enterGame(page, '반영');
+
+    // 드랍은 확률이라 고정 대기로는 안 잡힌다. 장착될 때까지 실제로 싸운다
+    const armed = await fightUntilEquipped(page);
+    console.log('장착 후:', JSON.stringify(armed));
+    expect(armed, '씬 상태를 못 읽었다').not.toBeNull();
+    expect(
+      armed?.equipped.length,
+      `25초를 싸웠는데 아무것도 장착되지 않았다 (주운 것 ${armed?.collected}개)`,
+    ).toBeGreaterThan(0);
+
+    const before = armed as NonNullable<typeof armed>;
+
+    await page.keyboard.press('i');
+    await page.waitForTimeout(1200);
+
+    // 해제 버튼이 있으면 해제, 없으면 다른 것을 착용해 본다
+    const acted = await page.evaluate(() => {
+      const root = document.getElementById('ui-overlay');
+      if (!root) return 'no-overlay';
+      const pick =
+        root.querySelector<HTMLElement>('[data-act="unequip"]') ??
+        root.querySelector<HTMLElement>('[data-act="equip"]');
+      if (!pick) return 'no-button';
+      pick.click();
+      return pick.dataset.act ?? '?';
+    });
+    console.log('누른 액션:', acted);
+    expect(acted, '인벤에 착용/해제 버튼이 없다').not.toBe('no-button');
+
+    await page.waitForTimeout(600);
+    const after = await combatState(page);
+    console.log(`before atk=${before.atk} def=${before.def} 슬롯=${before.equipped.join(',')}`);
+    console.log(`after  atk=${after?.atk} def=${after?.def} 슬롯=${after?.equipped.join(',')}`);
+
+    const changed =
+      after !== null &&
+      (after.atk !== before.atk ||
+        after.def !== before.def ||
+        after.equipped.length !== before.equipped.length);
+    expect(
+      changed,
+      `인벤에서 ${acted} 했는데 전투 스탯이 그대로다 — 착용이 전투에 반영되지 않음`,
+    ).toBe(true);
   });
 });
 

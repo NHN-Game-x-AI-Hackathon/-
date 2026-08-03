@@ -38,6 +38,7 @@ import { addStats, statsToPoints } from '@shared/formula';
 import {
   type ArmorSlot,
   type Difficulty,
+  type EquippedSlots,
   type ForgeResponse,
   type Stats,
   type Tier,
@@ -54,6 +55,7 @@ import {
   stageMultipliers,
 } from '../entities/MobSpawner';
 import { Effects } from '../render/Effects';
+import { onEquipmentChange, setGear } from '../state/equipment';
 import { hud } from '../ui/Hud';
 import { overlay } from '../ui/Overlay';
 import type { ItemView } from '../ui/components';
@@ -79,6 +81,8 @@ const STAGES: readonly StageDef[] = [
 ];
 
 const ARMOR_SLOTS: readonly ArmorSlot[] = ['helm', 'chest', 'legs'];
+/** 저장소(uid)와 씬(ItemView)이 같은 슬롯을 가리키므로 키를 공유한다 */
+const GEAR_KEYS: readonly (keyof EquippedSlots)[] = ['weapon', 'helm', 'chest', 'legs'];
 
 // ── 플레이어 튜닝 (GDD §5.1-5.2) ──────────────────
 
@@ -343,6 +347,11 @@ export class StageScene extends Phaser.Scene {
   /** 히트박스 보정을 이미 끝낸 몹 (Mob.ts 는 내 담당이 아니라 여기서 앉힌다) */
   private fitted = new WeakSet<Mob>();
 
+  /** 착용 변경 리스너 해제 함수. restart 로 씬이 다시 서므로 안 떼면 2배씩 쌓인다 */
+  private offEquipment: (() => void) | null = null;
+  /** 씬이 저장소를 쓰는 중 — 그 커밋이 되돌아와 스탯을 헛계산하는 것을 막는다 */
+  private applyingGear = false;
+
   constructor() {
     super('Stage');
   }
@@ -408,6 +417,9 @@ export class StageScene extends Phaser.Scene {
     this.spawner = new MobSpawner(this, ground);
     this.drops = this.physics.add.group({ bounceY: 0.35, dragX: 260 });
     this.physics.add.collider(this.drops, ground);
+
+    // 지난 판의 uid 가 저장소에 남아 있을 수 있다. 스테이지에 들어설 때는 씬이 정답이다
+    this.storeGear();
 
     this.mountHud();
     this.recomputeStats();
@@ -612,6 +624,11 @@ export class StageScene extends Phaser.Scene {
       this.scene.start('Lobby', { nick: this.nick });
     });
 
+    // 인벤에서 착용을 바꾸면 그 즉시 전투 수치가 갈린다 (E9)
+    this.offEquipment = onEquipmentChange((c) => {
+      if (c.kind === 'gear') this.applyGear(c.gear);
+    });
+
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       // ⚠ Phaser 는 씬 shutdown 에서 scene.events 리스너를 지우지 않는다.
       //   restart 로 스테이지를 넘기므로 여기서 직접 떼지 않으면 2배로 쌓인다.
@@ -623,6 +640,8 @@ export class StageScene extends Phaser.Scene {
       kb?.off('keydown-I');
       kb?.off('keydown-F');
       kb?.off('keydown-ESC');
+      this.offEquipment?.();
+      this.offEquipment = null;
       closeInventory();
       if (isForgeOpen()) closeForge();
       hud.unmount();
@@ -636,6 +655,7 @@ export class StageScene extends Phaser.Scene {
     openInventory({
       viewerNick: this.nick,
       items: this.lootedItems(),
+      equipped: this.gearUids(),
       onClose: () => {
         if (this.scene.isPaused()) this.scene.resume();
       },
@@ -739,6 +759,78 @@ export class StageScene extends Phaser.Scene {
     hud.setHp(this.hp, this.hpMax);
   }
 
+  // ── 착용 동기화 (체크리스트 E9) ────────────────
+  // 저장소는 uid 만 들고, 씬은 ItemView 를 들고 있다. 그 사이를 여기서 잇는다.
+
+  /** 씬의 착용 상태를 저장소가 쓰는 uid 맵으로 */
+  private gearUids(): EquippedSlots {
+    return {
+      weapon: this.gear.weapon?.instance.uid ?? null,
+      helm: this.gear.helm?.instance.uid ?? null,
+      chest: this.gear.chest?.instance.uid ?? null,
+      legs: this.gear.legs?.instance.uid ?? null,
+    };
+  }
+
+  /** 자동 장착 결과를 저장소에 밀어넣는다. 안 하면 인벤이 "아무것도 안 낀 상태"로 보인다 */
+  private storeGear(): void {
+    this.applyingGear = true;
+    setGear(this.gearUids());
+    this.applyingGear = false;
+  }
+
+  /** uid 로 이번 판에 실제로 존재하는 물건을 찾는다 */
+  private itemPool(): Map<string, ItemView> {
+    const pool = new Map<string, ItemView>();
+    for (const v of this.collected) pool.set(v.instance.uid, v);
+    for (const s of GEAR_KEYS) {
+      const g = this.gear[s];
+      if (g) pool.set(g.instance.uid, g);
+    }
+    return pool;
+  }
+
+  /**
+   * ★ 인벤토리에서 바꾼 착용을 전투에 반영한다.
+   *
+   * 이게 없으면 인벤에서 무기를 갈아껴도 ATK·리치·콤보가 그대로다. 화면에는 "착용됨"이
+   * 뜨는데 실제로는 아무 일도 일어나지 않아, 플레이어가 가장 먼저 배신감을 느끼는 지점이다.
+   *
+   * 슬롯에 맞지 않는 uid(투구 칸에 무기 등)와 이번 판에 없는 uid 는 조용히 버린다.
+   * 저장소는 지난 판의 값을 들고 있을 수 있고, 그걸 믿고 스탯을 더하면 밸런스가 뚫린다.
+   */
+  private applyGear(uids: EquippedSlots): void {
+    if (this.applyingGear) return;
+
+    const pool = this.itemPool();
+    const next: Gear = { weapon: null, helm: null, chest: null, legs: null };
+    for (const slot of GEAR_KEYS) {
+      const uid = uids[slot];
+      if (uid === null) continue;
+      const item = pool.get(uid);
+      if (!item) continue;
+      const fits =
+        slot === 'weapon'
+          ? item.archetype.kind === 'weapon'
+          : item.archetype.kind === 'armor' && item.archetype.armorSlot === slot;
+      if (fits) next[slot] = item;
+    }
+
+    if (GEAR_KEYS.every((s) => next[s]?.instance.uid === this.gear[s]?.instance.uid)) return;
+
+    this.gear = next;
+    const wc = next.weapon?.archetype.weaponClass ?? 'sword';
+    if (wc !== this.weaponClass) {
+      this.weaponClass = wc;
+      this.attack.setWeapon(wc);
+    }
+    this.recomputeStats();
+
+    // 바뀐 게 숫자로 보여야 착용이 실제로 먹혔다는 걸 안다
+    const name = next.weapon ? next.weapon.archetype.name : '맨손';
+    hud.notify(`${name} — ATK ${Math.round(this.stats.atk)} · DEF ${Math.round(this.stats.def)}`);
+  }
+
   /** 더 센 것만 자동 장착한다. 판을 끊고 고르게 만들면 온보딩이 죽는다 */
   private tryEquip(item: ItemView): boolean {
     const power = statsToPoints(item.instance.stats);
@@ -751,6 +843,7 @@ export class StageScene extends Phaser.Scene {
       this.weaponClass = item.archetype.weaponClass ?? 'sword';
       this.attack.setWeapon(this.weaponClass);
       this.recomputeStats();
+      this.storeGear();
       return true;
     }
 
@@ -761,6 +854,7 @@ export class StageScene extends Phaser.Scene {
       if (cur && statsToPoints(cur.instance.stats) >= power) return false;
       this.gear[slot] = item;
       this.recomputeStats();
+      this.storeGear();
       return true;
     }
     return false;

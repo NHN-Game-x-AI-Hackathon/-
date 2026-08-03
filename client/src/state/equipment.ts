@@ -178,6 +178,22 @@ export function unequipAvatar(slot: AvatarSlot): AvatarSlots {
 }
 
 /**
+ * 씬이 들고 있는 착용 상태를 저장소에 그대로 덮어쓴다.
+ *
+ * uid 는 런 스코프라, 지난 판의 uid 가 저장소에 남아 있으면 이번 판에서는 아무것도
+ * 가리키지 않는 유령이 된다. 그래서 스테이지에 들어설 때마다 **씬을 정답으로 삼아**
+ * 한 번 맞춘다. 슬롯별로 equipGear 를 4번 부르면 커밋도 4번 나가고 그때마다
+ * 리스너가 돌아 스탯을 헛계산하므로, 여기서는 커밋 1회로 끝낸다.
+ */
+export function setGear(next: EquippedSlots): EquippedSlots {
+  const g = gearState();
+  if (GEAR_SLOTS.every((s) => g[s] === next[s])) return getGear();
+  for (const s of GEAR_SLOTS) g[s] = next[s];
+  commit('gear');
+  return getGear();
+}
+
+/**
  * 저장된 착용이 하나도 없을 때만 채운다.
  * 처음 인벤을 연 사람에게 빈 슬롯 4개만 보여주면 이 화면이 뭘 하는 곳인지 안 읽힌다.
  * 이미 손으로 벗어둔 상태는 절대 덮어쓰지 않는다.

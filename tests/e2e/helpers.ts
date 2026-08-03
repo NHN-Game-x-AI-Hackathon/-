@@ -231,6 +231,63 @@ export async function shotDiff(page: Page, waitMs: number): Promise<number> {
   return d / a.length;
 }
 
+// ── 전투 상태 읽기 ─────────────────────────────
+// HUD 에 ATK 표시가 없어서 "착용이 전투에 반영됐다"를 화면으로는 증명할 수 없다.
+// dev 빌드는 난독화가 없으므로 씬 내부 수치를 직접 읽어 근거로 삼는다.
+
+export interface CombatState {
+  atk: number;
+  def: number;
+  weaponClass: string;
+  /** 착용 중인 슬롯 이름들 */
+  equipped: string[];
+  /** 이번 판에서 주운 개수 */
+  collected: number;
+}
+
+function stageProbe(): CombatState | null {
+  const g = (
+    window as unknown as {
+      game?: { scene?: { scenes?: Array<Record<string, unknown> & { scene: { key: string } }> } };
+    }
+  ).game;
+  const s = (g?.scene?.scenes ?? []).find((v) => v.scene.key === 'Stage');
+  if (!s) return null;
+  const stats = s.stats as { atk?: number; def?: number } | undefined;
+  const gear = (s.gear ?? {}) as Record<string, unknown>;
+  return {
+    atk: Math.round(stats?.atk ?? -1),
+    def: Math.round(stats?.def ?? -1),
+    weaponClass: String(s.weaponClass ?? '?'),
+    equipped: Object.keys(gear).filter((k) => gear[k] !== null && gear[k] !== undefined),
+    collected: Array.isArray(s.collected) ? s.collected.length : -1,
+  };
+}
+
+export async function combatState(page: Page): Promise<CombatState | null> {
+  return page.evaluate(stageProbe);
+}
+
+/**
+ * 장비가 하나라도 장착될 때까지 실제로 싸운다.
+ * 드랍이 확률이라 고정 대기로는 잡히지 않는다 — 조건이 서면 즉시 빠져나온다.
+ */
+export async function fightUntilEquipped(page: Page, maxMs = 25_000): Promise<CombatState | null> {
+  const deadline = Date.now() + maxMs;
+  await page.keyboard.down('ArrowRight');
+  try {
+    while (Date.now() < deadline) {
+      await page.keyboard.press('j');
+      await page.waitForTimeout(120);
+      const st = await page.evaluate(stageProbe);
+      if (st && st.equipped.length > 0) return st;
+    }
+  } finally {
+    await page.keyboard.up('ArrowRight');
+  }
+  return page.evaluate(stageProbe);
+}
+
 /** 렌더러 종류 — WebGL 인지 Canvas 인지 */
 export async function rendererType(page: Page): Promise<string> {
   return page.evaluate(() => {
