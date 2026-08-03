@@ -30,12 +30,20 @@ import {
   PLAYER_BASE,
   SESSION_CAP_MS,
   STARTER_WEAPON_ATK,
-  TIER_COLOR,
   TIERS,
+  TIER_COLOR,
   stageScale,
 } from '@shared/constants';
 import { addStats, statsToPoints } from '@shared/formula';
-import { type ArmorSlot, type Difficulty, type Stats, type Tier, type WeaponClass, ZERO_STATS } from '@shared/types';
+import {
+  type ArmorSlot,
+  type Difficulty,
+  type ForgeResponse,
+  type Stats,
+  type Tier,
+  type WeaponClass,
+  ZERO_STATS,
+} from '@shared/types';
 import Phaser from 'phaser';
 import { type HitInfo, type SwingInfo, WeaponAttack } from '../combat/Attack';
 import type { Mob, MobKind } from '../entities/Mob';
@@ -50,6 +58,7 @@ import { hud } from '../ui/Hud';
 import { overlay } from '../ui/Overlay';
 import type { ItemView } from '../ui/components';
 import { MOCK_ITEMS } from '../ui/mockData';
+import { closeForge, forgeInventory, isForgeOpen, openForge } from '../ui/screens/Forge';
 import { closeInventory, openInventory } from '../ui/screens/Inventory';
 
 // ── 스테이지 정의 (GDD §5.4) ──────────────────────
@@ -113,6 +122,8 @@ export interface StageEnter {
   collected?: ItemView[];
   visits?: Record<number, number>;
   weaponClass?: WeaponClass;
+  /** 이 런에서 벼린 횟수. §9.4 온보딩 보정(첫 3회 발견 확정) 판정에 쓴다 */
+  forgeCount?: number;
 }
 
 interface MobDeathEvent {
@@ -293,6 +304,7 @@ export class StageScene extends Phaser.Scene {
   private collected: ItemView[] = [];
   private weaponClass: WeaponClass = 'sword';
   private carriedHp: number | null = null;
+  private forgeCount = 0;
 
   // 전투 상태
   private stats: Stats = { ...PLAYER_BASE };
@@ -325,6 +337,8 @@ export class StageScene extends Phaser.Scene {
   private gateG!: Phaser.GameObjects.Graphics;
   private gateLabel!: Phaser.GameObjects.Text;
   private drops!: Phaser.Physics.Arcade.Group;
+  /** 클리어·완료 순간에만 뜨는 [대장간] 유도 버튼 (체크리스트 D5) */
+  private forgePrompt: Phaser.GameObjects.Text | null = null;
 
   /** 히트박스 보정을 이미 끝낸 몹 (Mob.ts 는 내 담당이 아니라 여기서 앉힌다) */
   private fitted = new WeakSet<Mob>();
@@ -345,7 +359,9 @@ export class StageScene extends Phaser.Scene {
     this.collected = data?.collected ?? [];
     this.weaponClass = data?.weaponClass ?? this.gear.weapon?.archetype.weaponClass ?? 'sword';
     this.carriedHp = data?.hp ?? null;
+    this.forgeCount = data?.forgeCount ?? 0;
 
+    this.forgePrompt = null;
     this.mode = 'play';
     this.gateOpen = false;
     this.gateUsed = false;
@@ -490,7 +506,7 @@ export class StageScene extends Phaser.Scene {
       .text(
         this.scale.width / 2,
         this.scale.height - 46,
-        '← → 이동   Space 점프   J 공격   K 대시   I 인벤토리',
+        '← → 이동   Space 점프   J 공격   K 대시   I 인벤토리   F 대장간',
         {
           fontFamily: 'system-ui, "Malgun Gothic", sans-serif',
           fontSize: '14px',
@@ -500,7 +516,26 @@ export class StageScene extends Phaser.Scene {
       .setOrigin(0.5, 1)
       .setScrollFactor(0)
       .setDepth(260);
-    this.tweens.add({ targets: t, alpha: 0, delay: 5200, duration: 900, onComplete: () => t.destroy() });
+    this.tweens.add({
+      targets: t,
+      alpha: 0,
+      delay: 5200,
+      duration: 900,
+      onComplete: () => t.destroy(),
+    });
+
+    // 위 줄은 6초 뒤 사라진다. 대장간은 로비에만 있는 줄 알면 코어 루프가 끊기므로
+    // 이 두 글자만 구석에 상시로 남긴다.
+    this.add
+      .text(this.scale.width - 14, this.scale.height - 12, 'I 인벤 · F 대장간', {
+        fontFamily: 'system-ui, "Malgun Gothic", sans-serif',
+        fontSize: '13px',
+        color: '#9a8e79',
+      })
+      .setOrigin(1, 1)
+      .setScrollFactor(0)
+      .setDepth(255)
+      .setAlpha(0.7);
   }
 
   // ── 이벤트 배선 ──────────────────────────────
@@ -550,8 +585,10 @@ export class StageScene extends Phaser.Scene {
     hud.setHp(this.hp);
     this.gateOpen = true;
     this.gateLabel.setText('다음 구역 →').setColor('#ffa24b');
-    hud.notify('구역 정리 완료 — 오른쪽 끝의 문으로 (Enter)');
+    hud.notify('구역 정리 완료 — F 로 대장간, 오른쪽 끝 문으로 다음 구역 (Enter)');
     this.banner('구역 정리 완료');
+    // GDD §3: 클리어 다음 칸은 다음 스테이지가 아니라 대장간이다
+    this.showForgePrompt(this.scale.height * 0.44);
   };
 
   private bindEvents(): void {
@@ -569,6 +606,7 @@ export class StageScene extends Phaser.Scene {
 
     const kb = this.input.keyboard;
     kb?.on('keydown-I', () => this.toggleInventory());
+    kb?.on('keydown-F', () => this.openForgeUi());
     kb?.on('keydown-ESC', () => {
       if (overlay.isOpen()) return;
       this.scene.start('Lobby', { nick: this.nick });
@@ -583,8 +621,10 @@ export class StageScene extends Phaser.Scene {
       this.events.off('mob-summoned', this.onMobSummoned);
       this.events.off('stage-cleared', this.onCleared);
       kb?.off('keydown-I');
+      kb?.off('keydown-F');
       kb?.off('keydown-ESC');
       closeInventory();
+      if (isForgeOpen()) closeForge();
       hud.unmount();
     });
   }
@@ -600,6 +640,73 @@ export class StageScene extends Phaser.Scene {
         if (this.scene.isPaused()) this.scene.resume();
       },
     });
+  }
+
+  /**
+   * ★ 인게임 대장간 (F) — GDD §3 코어 루프.
+   *
+   * 대장간이 로비에만 있으면 "스테이지 클리어 → 더 강한 장비 제작 → 다음 스테이지"가
+   * 성립하지 않는다. 한 번 던전에 들어가면 나올 때까지 아무것도 못 만들기 때문이다.
+   * 그래서 인벤토리와 똑같이 씬을 멈추고 열고, 닫으면 이어서 싸운다(재시작 아님).
+   */
+  private openForgeUi(): void {
+    if (overlay.isOpen()) return;
+    if (this.mode === 'dead') return;
+
+    // undefined 면 Forge 가 목데이터로 떨어진다. 실제로 주운 게 있으면 그것만 보여야
+    // "이번 판에서 주운 것으로 만든다"는 규칙이 화면에서 읽힌다(체크리스트 D4).
+    const looted = this.lootedItems();
+
+    if (!this.scene.isPaused()) this.scene.pause();
+    openForge({
+      nick: this.nick,
+      inventory: looted,
+      forgeCount: this.forgeCount,
+      onForged: this.onForged,
+      onClose: () => {
+        // 녹여 없앤 재료·새로 나온 장비를 런 인벤토리에 그대로 반영한다.
+        if (looted) this.collected = forgeInventory();
+        if (this.scene.isPaused()) this.scene.resume();
+      },
+    });
+  }
+
+  /** 벼려낸 물건은 그 자리에서 쓸 수 있어야 한다. 로비까지 들고 가면 루프가 또 끊긴다 */
+  private readonly onForged = (res: ForgeResponse): void => {
+    this.forgeCount += 1;
+    if (res.outcome !== 'success' || !res.archetype || !res.instance) return;
+
+    const made: ItemView = { instance: res.instance, archetype: res.archetype };
+    if (!this.collected.some((v) => v.instance.uid === made.instance.uid)) {
+      this.collected.push(made);
+    }
+    if (this.tryEquip(made)) {
+      hud.notify(`${res.archetype.name} 장착 — ATK ${Math.round(this.stats.atk)}`);
+    } else {
+      hud.notify(`${res.archetype.name} 획득`);
+    }
+  };
+
+  /** 클리어 순간에만 뜨는 대장간 유도 버튼. 상시로 두면 화면이 또 복잡해진다 */
+  private showForgePrompt(y: number): void {
+    this.forgePrompt?.destroy();
+    const t = this.add
+      .text(this.scale.width / 2, y, '⚒  대장간에서 벼린다  (F)', {
+        fontFamily: 'system-ui, "Malgun Gothic", sans-serif',
+        fontSize: '17px',
+        color: '#f0c86a',
+        backgroundColor: '#1b1512',
+        padding: { x: 18, y: 10 },
+      })
+      .setOrigin(0.5)
+      .setScrollFactor(0)
+      .setDepth(302);
+
+    t.setInteractive({ useHandCursor: true });
+    t.on('pointerover', () => t.setColor('#ffd9a0'));
+    t.on('pointerout', () => t.setColor('#f0c86a'));
+    t.on('pointerup', () => this.openForgeUi());
+    this.forgePrompt = t;
   }
 
   /** 같은 uid 를 두 번 주우면 인벤 그리드가 같은 키를 두 칸에 그린다. 화면용으로만 접는다 */
@@ -789,6 +896,8 @@ export class StageScene extends Phaser.Scene {
     const elapsed = `${Math.floor(secs / 60)}분 ${String(secs % 60).padStart(2, '0')}초`;
 
     if (kind === 'dead') {
+      this.forgePrompt?.destroy();
+      this.forgePrompt = null;
       this.showCard('쓰러졌다', [
         `${this.stage.name} · 처치 ${this.spawner.killCount} · 재료 ${this.materials}`,
         `경과 ${elapsed}`,
@@ -800,8 +909,9 @@ export class StageScene extends Phaser.Scene {
         `구역 ${this.stageClearCount}개 정리 · 재료 ${this.materials}개 확보`,
         `경과 ${elapsed}`,
         '',
-        'ESC — 로비로 (대장간에서 재료를 조합한다)',
+        'ESC — 로비로',
       ]);
+      this.showForgePrompt(this.scale.height / 2 + 78);
     }
   }
 
@@ -877,6 +987,7 @@ export class StageScene extends Phaser.Scene {
       collected: this.collected,
       visits: this.visits,
       weaponClass: this.weaponClass,
+      forgeCount: this.forgeCount,
     };
   }
 
@@ -940,7 +1051,9 @@ export class StageScene extends Phaser.Scene {
     const left = this.cursors.left.isDown || this.keys.A.isDown;
     const right = this.cursors.right.isDown || this.keys.D.isDown;
     const speed =
-      MOVE_SPEED_PX * (1 + this.stats.move / 100) * (this.attack.isAttacking ? ATTACK_MOVE_SCALE : 1);
+      MOVE_SPEED_PX *
+      (1 + this.stats.move / 100) *
+      (this.attack.isAttacking ? ATTACK_MOVE_SCALE : 1);
 
     if (left && !right) {
       body.setVelocityX(-speed);

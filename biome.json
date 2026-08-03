@@ -7,7 +7,10 @@
       "node_modules",
       "data",
       "client/public/assets/data",
-      ".claude"
+      ".claude",
+      "test-results",
+      "tests/report.json",
+      "playwright-report"
     ]
   },
   "formatter": {

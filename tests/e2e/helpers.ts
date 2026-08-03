@@ -143,7 +143,11 @@ export async function enterGame(page: Page, nick = '테스터'): Promise<string[
   // Stage 씬이 활성화될 때까지
   await page.waitForFunction(
     () => {
-      const g = (window as unknown as { game?: { scene?: { scenes?: Array<{ scene: { key: string; isActive(): boolean } }> } } }).game;
+      const g = (
+        window as unknown as {
+          game?: { scene?: { scenes?: Array<{ scene: { key: string; isActive(): boolean } }> } };
+        }
+      ).game;
       return (g?.scene?.scenes ?? []).some((s) => s.scene.key === 'Stage' && s.scene.isActive());
     },
     { timeout: 20_000 },
@@ -155,7 +159,11 @@ export async function enterGame(page: Page, nick = '테스터'): Promise<string[
 /** 현재 활성 씬 목록 */
 export async function activeScenes(page: Page): Promise<string[]> {
   return page.evaluate(() => {
-    const g = (window as unknown as { game?: { scene?: { scenes?: Array<{ scene: { key: string; isActive(): boolean } }> } } }).game;
+    const g = (
+      window as unknown as {
+        game?: { scene?: { scenes?: Array<{ scene: { key: string; isActive(): boolean } }> } };
+      }
+    ).game;
     return (g?.scene?.scenes ?? []).filter((s) => s.scene.isActive()).map((s) => s.scene.key);
   });
 }
@@ -192,7 +200,6 @@ export async function overlayDensity(page: Page) {
     };
   });
 }
-
 
 /**
  * 스크린샷 기반 화면 측정.

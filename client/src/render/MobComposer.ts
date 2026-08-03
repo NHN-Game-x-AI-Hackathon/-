@@ -28,7 +28,7 @@
  * 바뀌면 "같은 종"으로 학습되지 않는다. 시드 PRNG만 쓴다.
  */
 
-import Phaser from 'phaser';
+import type Phaser from 'phaser';
 import type { MobKind } from '../entities/Mob';
 
 type Ctx = CanvasRenderingContext2D;
@@ -85,7 +85,14 @@ function fillOutline(ctx: Ctx, fill: string | CanvasGradient, lw = 2): void {
 }
 
 /** 빛은 위에서 온다 — 3스톱 세로 그라디언트가 금속·젤리 양쪽을 다 만든다 */
-function vgrad(ctx: Ctx, y0: number, y1: number, hi: string, base: string, lo: string): CanvasGradient {
+function vgrad(
+  ctx: Ctx,
+  y0: number,
+  y1: number,
+  hi: string,
+  base: string,
+  lo: string,
+): CanvasGradient {
   const g = ctx.createLinearGradient(0, y0, 0, y1);
   g.addColorStop(0, hi);
   g.addColorStop(0.5, base);
@@ -93,7 +100,14 @@ function vgrad(ctx: Ctx, y0: number, y1: number, hi: string, base: string, lo: s
   return g;
 }
 
-function radial(ctx: Ctx, x: number, y: number, r: number, inner: string, outer: string): CanvasGradient {
+function radial(
+  ctx: Ctx,
+  x: number,
+  y: number,
+  r: number,
+  inner: string,
+  outer: string,
+): CanvasGradient {
   const g = ctx.createRadialGradient(x, y, 0, x, y, r);
   g.addColorStop(0, inner);
   g.addColorStop(0.55, inner);
@@ -585,7 +599,14 @@ function drawGolem(ctx: Ctx, w: number, h: number, o: GolemOpts): void {
   fillOutline(ctx, plate, lw);
 
   // 몸통
-  poly(ctx, [P(0.16, 0.28), P(0.34, 0.16), P(0.64, 0.16), P(0.84, 0.28), P(0.78, 0.7), P(0.2, 0.7)]);
+  poly(ctx, [
+    P(0.16, 0.28),
+    P(0.34, 0.16),
+    P(0.64, 0.16),
+    P(0.84, 0.28),
+    P(0.78, 0.7),
+    P(0.2, 0.7),
+  ]);
   fillOutline(ctx, body, lw);
 
   // 판 이음매
@@ -637,7 +658,13 @@ function drawGolem(ctx: Ctx, w: number, h: number, o: GolemOpts): void {
     poly(ctx, [P(0.66, 0.5), P(0.985, 0.45), P(0.985, 0.81), P(0.66, 0.86)]);
     fillOutline(ctx, plate, lw);
     for (let i = 0; i < 4; i++) {
-      dot(ctx, w * (0.72 + (i % 2) * 0.16), h * (0.56 + Math.floor(i / 2) * 0.16), w * 0.014, 'rgba(11,10,8,0.55)');
+      dot(
+        ctx,
+        w * (0.72 + (i % 2) * 0.16),
+        h * (0.56 + Math.floor(i / 2) * 0.16),
+        w * 0.014,
+        'rgba(11,10,8,0.55)',
+      );
     }
     ctx.fillStyle = 'rgba(255,244,224,0.14)';
     ctx.fillRect(w * 0.67, h * 0.5, w * 0.32, h * 0.04);

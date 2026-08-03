@@ -1,17 +1,25 @@
 /**
- * 인벤토리 화면 (GDD §3.2 · §7.4 · §17.1-4). 소유: 인벤토리 트랙
+ * 인벤토리 화면 (GDD §3.2 · §7.1 · §7.4 · §17.1-4). 소유: 인벤토리 트랙
  *
- * 검색은 편의 기능이 아니라 코어 기능이다 — 3×3 조합에 넣을 것을 수백 개 중에서
- * 찾아야 하므로. 그래서 검색창은 탭·필터보다 위에 있고, 열리자마자 포커스를 받는다.
+ * 하드룰(체크리스트 G3): 기본 화면은 **그리드 + 검색**뿐. 패널 ≤2 · 버튼 ≤3 · 결정 1개.
+ * 그래서 이 화면은 이렇게 접혀 있다.
+ *   · 필터·정렬 → [필터 · 정렬] 을 펼쳤을 때만 DOM 에 생긴다 (닫혀 있으면 0개)
+ *   · 캐릭터 프리뷰·장착 슬롯 → 별도 [착용] 탭
+ *   · [대장간에 넣기]·[분해] → 상세의 [그 밖에] 안으로
+ * 남는 결정은 하나다: **입을까 말까.**
  *
- * 스타일은 tokens.css 가 전부 갖고 있다. 여기 <style> 블록은 이 화면에만 필요한
- * "배치"(좌측 프리뷰 / 그리드 스크롤 영역)뿐이고 값은 전부 CSS 변수에서 가져온다.
+ * 탭은 `<button>` 이 아니라 role="tab" 인 div 다. 탭은 화면 전환이지 "주요 버튼"이 아니고,
+ * 5개를 버튼으로 두면 그것만으로 예산을 다 쓴다. 키보드 조작은 그대로 살려 뒀다.
+ *
+ * 착용 상태는 이 화면의 소유가 아니다 — state/equipment.ts 가 갖고 localStorage 에 남는다.
+ * 아바타는 성능 0(§7.1)이라 스탯 합산 루프에 아예 들어가지 않는다.
  */
 
 import { INVENTORY_SIZE, TIERS, TIER_COLOR, TIER_LABEL_KO } from '@shared/constants';
 import {
   type Archetype,
   type AvatarItem,
+  type AvatarSlot,
   type EquippedSlots,
   type ItemInstance,
   type ItemKind,
@@ -21,7 +29,24 @@ import {
   type Tier,
   ZERO_STATS,
 } from '@shared/types';
-import { mountFloatingTooltip, renderItemDetail } from '../ItemTooltip';
+import {
+  AVATAR_SLOTS,
+  type AvatarSlots,
+  GEAR_SLOTS,
+  equipAvatar,
+  equipGear,
+  getAvatar,
+  releaseGearUid,
+  seedGearIfEmpty,
+  unequipAvatar,
+  unequipGear,
+} from '../../state/equipment';
+import {
+  actionRow,
+  mountFloatingTooltip,
+  renderItemDetail,
+  secondaryActions,
+} from '../ItemTooltip';
 import { escapeHtml, overlay } from '../Overlay';
 import {
   type ItemView,
@@ -34,7 +59,6 @@ import {
   searchBar,
   section,
   statList,
-  tabs,
   toast,
 } from '../components';
 import {
@@ -47,30 +71,30 @@ import {
 
 // ── 상수 ───────────────────────────────────────
 
-/** 좌측 프리뷰가 붙었으므로 §7.4 목업의 8열 대신 6열. 6×56 + 5×8 = 376px */
-const COLS = 6;
+/** 좌측 프리뷰를 [착용] 탭으로 뺐으므로 §7.4 목업대로 8열 */
+const COLS = 8;
 const MIN_ROWS = 3;
 const CODEX_PREFIX = 'codex:';
 const AVATAR_PREFIX = 'avatar:';
 
-type TabKey = 'gear' | 'avatar' | 'material' | 'codex';
+type TabKey = 'gear' | 'worn' | 'avatar' | 'material' | 'codex';
 type SortKey = 'tier' | 'recent' | 'name';
 
 const KIND_KO: Record<ItemKind, string> = { weapon: '무기', armor: '방어구', material: '재료' };
 
-const AVATAR_SLOT_KO: Record<AvatarItem['slot'], string> = {
+const AVATAR_SLOT_KO: Record<AvatarSlot, string> = {
   hair: '머리',
   top: '상의',
   bottom: '하의',
   back: '등',
 };
 
-const GEAR_SLOTS: { key: keyof EquippedSlots; ko: string }[] = [
-  { key: 'weapon', ko: '무기' },
-  { key: 'helm', ko: '투구' },
-  { key: 'chest', ko: '상의' },
-  { key: 'legs', ko: '하의' },
-];
+const GEAR_SLOT_KO: Record<keyof EquippedSlots, string> = {
+  weapon: '무기',
+  helm: '투구',
+  chest: '상의',
+  legs: '하의',
+};
 
 // ── 상태 ───────────────────────────────────────
 
@@ -80,7 +104,8 @@ interface State {
   archetypes: Archetype[];
   profile: PlayerProfile;
   stackCount: Record<string, number>;
-  equipped: EquippedSlots;
+  gear: EquippedSlots;
+  avatar: AvatarSlots;
   tab: TabKey;
   query: string;
   tier: Tier | 'all';
@@ -95,6 +120,7 @@ export interface InventoryOpts {
   archetypes?: Archetype[];
   profile?: PlayerProfile;
   stackCount?: Record<string, number>;
+  /** 씬이 이미 들고 있는 착용 상태. 저장된 것이 없을 때만 씨앗으로 쓴다 */
   equipped?: EquippedSlots;
   /** [대장간에 넣기] — 대장간 화면(P2)이 붙으면 여기로 연결한다 */
   onForge?: (item: ItemView) => void;
@@ -119,21 +145,24 @@ function codexView(a: Archetype): ItemView {
   return { instance, archetype: a };
 }
 
-function autoEquip(items: ItemView[]): EquippedSlots {
-  const pick = (test: (v: ItemView) => boolean): string | null => {
-    let best: ItemView | null = null;
-    for (const v of items) {
-      if (!test(v)) continue;
-      if (!best || tierRank(v.instance.tier) > tierRank(best.instance.tier)) best = v;
-    }
-    return best ? best.instance.uid : null;
-  };
-  return {
-    weapon: pick((v) => v.archetype.kind === 'weapon'),
-    helm: pick((v) => v.archetype.armorSlot === 'helm'),
-    chest: pick((v) => v.archetype.armorSlot === 'chest'),
-    legs: pick((v) => v.archetype.armorSlot === 'legs'),
-  };
+function slotOf(item: ItemView): keyof EquippedSlots | null {
+  if (item.archetype.kind === 'weapon') return 'weapon';
+  const s = item.archetype.armorSlot;
+  return s === 'helm' || s === 'chest' || s === 'legs' ? s : null;
+}
+
+/**
+ * 저장된 착용이 없는 첫 방문자를 위한 씨앗.
+ * GDD 시작 상태는 "기본검 착용"이지 풀세트가 아니다 — 방어구까지 자동으로 입혀 버리면
+ * 플레이어가 **입는다는 행위를 한 번도 하지 않은 채** 인벤을 닫는다. 무기만 쥐여 준다.
+ */
+function startingGear(items: ItemView[]): EquippedSlots {
+  let best: ItemView | null = null;
+  for (const v of items) {
+    if (v.archetype.kind !== 'weapon') continue;
+    if (!best || tierRank(v.instance.tier) > tierRank(best.instance.tier)) best = v;
+  }
+  return { weapon: best ? best.instance.uid : null, helm: null, chest: null, legs: null };
 }
 
 function owned(state: State, uid: string): ItemView | undefined {
@@ -150,20 +179,23 @@ function resolveView(state: State, uid: string): ItemView | undefined {
 }
 
 function isEquipped(state: State, uid: string): boolean {
-  return GEAR_SLOTS.some((s) => state.equipped[s.key] === uid);
+  return GEAR_SLOTS.some((s) => state.gear[s] === uid);
 }
 
-function slotOf(item: ItemView): keyof EquippedSlots | null {
-  if (item.archetype.kind === 'weapon') return 'weapon';
-  const s = item.archetype.armorSlot;
-  return s === 'helm' || s === 'chest' || s === 'legs' ? s : null;
+function avatarOf(state: State, archetypeId: string): AvatarItem | undefined {
+  return state.profile.avatars.find((a) => a.archetypeId === archetypeId);
 }
 
+function isAvatarOn(state: State, archetypeId: string): boolean {
+  return AVATAR_SLOTS.some((s) => state.avatar[s] === archetypeId);
+}
+
+/** ⚠ 장비만 더한다. 아바타 슬롯은 이 루프에 들어오지 않는다 (§7.1 성능 0) */
 function equippedStats(state: State): Stats {
   const sum: Stats = { ...ZERO_STATS };
   for (const s of GEAR_SLOTS) {
-    const uid = state.equipped[s.key];
-    const v = uid ? owned(state, uid) : undefined;
+    const uid = state.gear[s];
+    const v = uid === null ? undefined : owned(state, uid);
     if (!v) continue;
     for (const k of STAT_KEYS) sum[k] += v.instance.stats[k];
   }
@@ -200,6 +232,29 @@ function filtered(state: State): ItemView[] {
   });
 }
 
+/**
+ * 탭을 열면 뭐 하나는 골라 둔다. 상세가 비어 있으면 이 화면이 "보관함"으로만 읽히고
+ * 착용이라는 결정이 화면에서 사라진다. 이미 입고 있는 것보다 **아직 안 입은 것**을 고른다.
+ */
+function defaultSelection(state: State): string | null {
+  if (state.tab === 'avatar') {
+    const list = state.profile.avatars;
+    const free = list.find((a) => !isAvatarOn(state, a.archetypeId));
+    const pick = free ?? list[0];
+    return pick ? `${AVATAR_PREFIX}${pick.archetypeId}` : null;
+  }
+  if (state.tab !== 'gear') return null;
+
+  const gear = state.items.filter((v) => slotOf(v) !== null);
+  const free = gear.filter((v) => !isEquipped(state, v.instance.uid));
+  const pool = free.length > 0 ? free : gear;
+  let best: ItemView | null = null;
+  for (const v of pool) {
+    if (!best || tierRank(v.instance.tier) > tierRank(best.instance.tier)) best = v;
+  }
+  return best ? best.instance.uid : null;
+}
+
 // ── 부분 렌더 ──────────────────────────────────
 
 function selectBox(
@@ -217,6 +272,7 @@ function selectBox(
   return `<select class="select" id="${escapeHtml(id)}" aria-label="${escapeHtml(label)}">${opts}</select>`;
 }
 
+/** 접혀 있는 동안에는 이 문자열이 DOM 에 없다 — 그게 이 화면의 밀도 예산이다 */
 function filtersHtml(state: State): string {
   const tierOpts: [string, string][] = [
     ['all', '등급 전체'],
@@ -244,18 +300,46 @@ function filtersHtml(state: State): string {
   );
 }
 
-function tabsHtml(state: State): string {
+interface TabDef {
+  key: TabKey;
+  label: string;
+  count?: number;
+}
+
+/** role="tab" 인 div. 버튼 예산은 착용/닫기에 쓴다 */
+function tabBar(state: State): string {
   const gear = state.items.filter((v) => v.archetype.kind !== 'material').length;
   const mat = state.items.filter((v) => v.archetype.kind === 'material').length;
-  return tabs(
-    [
-      { key: 'gear', label: '장비', count: gear },
-      { key: 'avatar', label: '아바타', count: state.profile.avatars.length },
-      { key: 'material', label: '재료', count: mat },
-      { key: 'codex', label: '도감', count: state.archetypes.length },
-    ],
-    state.tab,
-  );
+  const wornCount =
+    GEAR_SLOTS.filter((s) => state.gear[s] !== null).length +
+    AVATAR_SLOTS.filter((s) => state.avatar[s] !== null).length;
+
+  const defs: TabDef[] = [
+    { key: 'gear', label: '장비', count: gear },
+    { key: 'worn', label: '착용', count: wornCount },
+    { key: 'avatar', label: '아바타', count: state.profile.avatars.length },
+    { key: 'material', label: '재료', count: mat },
+    { key: 'codex', label: '도감', count: state.archetypes.length },
+  ];
+
+  const cells = defs
+    .map((t) => {
+      const on = t.key === state.tab;
+      return `<div class="tab" role="tab" tabindex="0" aria-selected="${on}" data-tab="${t.key}">${escapeHtml(
+        t.label,
+      )}${t.count === undefined ? '' : `<span class="tab__count">${t.count}</span>`}</div>`;
+    })
+    .join('');
+  return `<div class="tabs" role="tablist">${cells}</div>`;
+}
+
+function toolsHtml(state: State): string {
+  if (state.tab === 'worn') return '';
+  return `${searchBar('inv-q', '이름으로 찾기', { value: state.query })}
+    <details class="fold" id="inv-fold">
+      <summary class="fold__sum">필터 · 정렬</summary>
+      <div class="fold__body" id="inv-fold-body"></div>
+    </details>`;
 }
 
 /** 도감 탭의 한 줄 요약 — 이 게임이 무엇을 세는 게임인지 말하는 자리 */
@@ -264,44 +348,40 @@ function codexSummary(state: State): string {
   const others = state.archetypes.filter(
     (a) => a.firstMaker !== null && a.firstMaker !== state.viewerNick,
   ).length;
-  const unsigned = state.archetypes.length - mine - others;
-  return `<p class="u-fs-3 u-ink-3">
-    내가 처음 새긴 것 <b class="u-num u-ink">${mine}</b>종 ·
-    남이 처음 새긴 것 <b class="u-num u-ink">${others}</b>종 ·
-    이름 없는 것 <b class="u-num u-ink">${unsigned}</b>종
-  </p>`;
+  return `<p class="u-fs-3 u-ink-3">내가 새긴 것 <b class="u-num u-ink">${mine}</b>종 ·
+    남이 새긴 것 <b class="u-num u-ink">${others}</b>종</p>`;
 }
 
-function avatarCell(av: AvatarItem, selected: boolean): string {
+function avatarCell(state: State, av: AvatarItem): string {
+  const on = isAvatarOn(state, av.archetypeId);
+  const selected = state.selected === `${AVATAR_PREFIX}${av.archetypeId}`;
   return `<div class="cell${selected ? ' cell--selected' : ''}" role="gridcell" tabindex="0"
-    data-avatar="${escapeHtml(av.archetypeId)}" style="--rail:var(--line)"
-    aria-label="${escapeHtml(`${av.name} · ${AVATAR_SLOT_KO[av.slot]} 아바타`)}">
+    data-avatar="${escapeHtml(av.archetypeId)}"${on ? ' data-eq="1"' : ''} style="--rail:var(--line)"
+    aria-label="${escapeHtml(`${av.name} · ${AVATAR_SLOT_KO[av.slot]} 아바타${on ? ' · 착용 중' : ''}`)}">
     <span class="cell__tier" aria-hidden="true">외</span>
     <span class="cell__name">${escapeHtml(av.name)}</span>
   </div>`;
 }
 
-function gridHtml(state: State): string {
-  if (state.tab === 'avatar') {
-    const list = state.profile.avatars;
-    if (list.length === 0) {
-      return emptyState('아직 아바타가 없습니다', {
-        hint: '보스를 처치하면 보스가 입던 외형이 남습니다',
-      });
-    }
-    const cells = list.map((a) =>
-      avatarCell(a, state.selected === `${AVATAR_PREFIX}${a.archetypeId}`),
-    );
-    return itemGrid(cells, { cols: COLS });
+function avatarGridHtml(state: State): string {
+  const list = state.profile.avatars;
+  if (list.length === 0) {
+    return emptyState('아직 아바타가 없습니다', {
+      hint: '보스를 처치하면 보스가 입던 외형이 남습니다',
+    });
   }
+  return itemGrid(
+    list.map((a) => avatarCell(state, a)),
+    { cols: COLS },
+  );
+}
 
+function itemGridHtml(state: State): string {
   const views = filtered(state);
   if (views.length === 0) {
     return state.query.trim()
-      ? emptyState(`'${state.query.trim()}' 에 걸리는 것이 없습니다`, {
-          hint: '이름 일부만 입력해도 됩니다',
-        })
-      : emptyState('여기에는 아직 아무것도 없습니다', { hint: '던전에서 주워 오면 채워집니다' });
+      ? emptyState(`'${state.query.trim()}' 에 걸리는 것이 없습니다`)
+      : emptyState('여기에는 아직 아무것도 없습니다');
   }
 
   const ownedIds = new Set(state.items.map((v) => v.archetype.id));
@@ -311,6 +391,7 @@ function gridHtml(state: State): string {
       count: state.stackCount[v.instance.uid],
       dimmed: state.tab === 'codex' && !ownedIds.has(v.archetype.id),
       viewerNick: state.viewerNick,
+      data: isEquipped(state, v.instance.uid) ? { eq: '1' } : undefined,
     }),
   );
 
@@ -325,8 +406,10 @@ function gridHtml(state: State): string {
   return itemGrid(cells, { cols: COLS });
 }
 
-function sideHtml(state: State): string {
-  const weapon = state.equipped.weapon ? owned(state, state.equipped.weapon) : undefined;
+/** [착용] 탭 — 프리뷰와 장착 슬롯은 여기 하나에만 있다 */
+function wornHtml(state: State): string {
+  const weaponUid = state.gear.weapon;
+  const weapon = weaponUid === null ? undefined : owned(state, weaponUid);
   const figStyle = weapon ? ` style="--tier:${TIER_COLOR[weapon.instance.tier]}"` : '';
 
   const figure = `<div class="inv-fig"${figStyle} role="img"
@@ -339,43 +422,76 @@ function sideHtml(state: State): string {
     <i class="floor"></i>
   </div>`;
 
-  const slots = GEAR_SLOTS.map((s) => {
-    const uid = state.equipped[s.key];
-    const view = uid ? (owned(state, uid) ?? null) : null;
+  const gearSlots = GEAR_SLOTS.map((key) => {
+    const uid = state.gear[key];
+    const view = uid === null ? null : (owned(state, uid) ?? null);
     return `<div class="inv-slot">
       ${itemCell(view, {
         selected: uid !== null && uid === state.selected,
         viewerNick: state.viewerNick,
-        data: { slot: s.key },
+        data: view ? { eq: '1' } : undefined,
       })}
-      <span class="inv-slot__label">${escapeHtml(s.ko)}</span>
+      <span class="inv-slot__label">${escapeHtml(GEAR_SLOT_KO[key])}</span>
+    </div>`;
+  }).join('');
+
+  const avatarSlots = AVATAR_SLOTS.map((key) => {
+    const id = state.avatar[key];
+    const av = id === null ? undefined : avatarOf(state, id);
+    const body = av
+      ? avatarCell(state, av)
+      : `<div class="cell cell--empty" role="gridcell" aria-label="비어 있음"></div>`;
+    return `<div class="inv-slot">${body}
+      <span class="inv-slot__label">${escapeHtml(AVATAR_SLOT_KO[key])}</span>
     </div>`;
   }).join('');
 
   const total = statList(equippedStats(state));
 
-  return `${figure}
-    ${section('착용 중', `<div class="inv-slots">${slots}</div>`)}
-    ${total ? section('착용 합계', total) : ''}`;
+  return `<div class="inv-worn">
+    ${figure}
+    <div class="u-col">
+      ${section('장비 · 성능', `<div class="inv-slots">${gearSlots}</div>`)}
+      ${section('아바타 · 외형만', `<div class="inv-slots">${avatarSlots}</div>`)}
+      ${total ? section('착용 합계', total) : ''}
+    </div>
+  </div>`;
+}
+
+function viewHtml(state: State): string {
+  if (state.tab === 'worn') return wornHtml(state);
+  if (state.tab === 'avatar') return avatarGridHtml(state);
+  return `${state.tab === 'codex' ? codexSummary(state) : ''}${itemGridHtml(state)}`;
+}
+
+function avatarDetailHtml(state: State, archetypeId: string): string {
+  const av = avatarOf(state, archetypeId);
+  if (!av) return renderItemDetail(null);
+  const on = isAvatarOn(state, archetypeId);
+
+  // 아바타에는 스탯 블록이 없다. 없는 게 아니라 "성능이 없다"가 사양이다
+  return `<div class="tip tip--inline" style="--tier:var(--control);--tier-ink:var(--ink-2)">
+    <div class="tip__name">${escapeHtml(av.name)}</div>
+    <div class="tip__meta">
+      ${chip(AVATAR_SLOT_KO[av.slot])}
+      <span class="tip__kind">아바타 · 성능 없음</span>
+    </div>
+    <p class="tip__flavor">에피소드가 끝나도 사라지지 않습니다. 남는 건 외형뿐입니다.</p>
+    <div class="tip__actions">
+      ${button(on ? '해제' : '착용', {
+        variant: on ? 'ghost' : 'primary',
+        small: true,
+        data: { act: on ? 'unequip' : 'equip', av: av.archetypeId },
+      })}
+    </div>
+  </div>`;
 }
 
 function detailHtml(state: State): string {
   const uid = state.selected;
-  if (!uid) return renderItemDetail(null);
-
-  if (uid.startsWith(AVATAR_PREFIX)) {
-    const id = uid.slice(AVATAR_PREFIX.length);
-    const av = state.profile.avatars.find((a) => a.archetypeId === id);
-    if (!av) return renderItemDetail(null);
-    return `<div class="tip tip--inline" style="--tier:var(--control);--tier-ink:var(--ink-2)">
-      <div class="tip__name">${escapeHtml(av.name)}</div>
-      <div class="tip__meta">
-        ${chip(AVATAR_SLOT_KO[av.slot])}
-        <span class="tip__kind">아바타 · 성능 없음</span>
-      </div>
-      <p class="tip__flavor">에피소드가 끝나도 사라지지 않습니다. 남는 건 외형뿐입니다.</p>
-    </div>`;
-  }
+  if (uid === null) return renderItemDetail(null);
+  if (uid.startsWith(AVATAR_PREFIX))
+    return avatarDetailHtml(state, uid.slice(AVATAR_PREFIX.length));
 
   const view = resolveView(state, uid);
   if (!view) return renderItemDetail(null);
@@ -385,9 +501,7 @@ function detailHtml(state: State): string {
     return renderItemDetail(view, {
       viewerNick: state.viewerNick,
       readOnly: true,
-      note: have
-        ? '도감 항목입니다. 사용은 장비·재료 탭에서 합니다.'
-        : '도감에만 있습니다. 아직 손에 들어온 적은 없습니다.',
+      note: have ? '도감 항목입니다. 사용은 장비·재료 탭에서.' : '아직 손에 들어온 적이 없습니다.',
     });
   }
 
@@ -406,9 +520,34 @@ function capacityHtml(state: State): string {
 // ── 셸 ─────────────────────────────────────────
 
 const STYLE = `<style>
-.inv { display:grid; grid-template-columns: calc(var(--slot) * 3) 1fr; gap: var(--s-5); align-items: start; }
-@media (max-width: 760px) { .inv { grid-template-columns: 1fr; } }
-.inv-side { display:flex; flex-direction:column; gap: var(--s-3); }
+.inv { display:flex; flex-direction:column; gap: var(--s-3); }
+.inv-tools { display:flex; flex-direction:column; gap: var(--s-2); }
+.inv-tools .field { width: 100%; }
+
+/* 접기 — <summary> 는 button 이 아니라서 밀도 예산을 먹지 않는다.
+   닫혀 있는 동안 몸통은 아예 비어 있다(JS 가 열릴 때 채운다) */
+.fold { border-top: 1px solid var(--line); }
+.fold__sum { display:block; list-style:none; cursor:pointer; padding: var(--s-2) 0;
+  font-size: var(--fs-3); letter-spacing: var(--ls-label); color: var(--ink-3); }
+.fold__sum::-webkit-details-marker { display:none; }
+.fold__sum::before { content:'▸'; margin-right: var(--s-2); }
+details[open] > .fold__sum { color: var(--ink-2); }
+details[open] > .fold__sum::before { content:'▾'; }
+.fold__body { display:flex; flex-wrap:wrap; gap: var(--s-2); padding-bottom: var(--s-3); }
+.tabs .tab { cursor:pointer; user-select:none; }
+
+.tip__actions { flex-wrap:wrap; align-items:center; }
+.more { flex: 1 1 100%; }
+.more__body { display:flex; flex-wrap:wrap; gap: var(--s-2); padding-bottom: var(--s-2); }
+
+/* 착용 중인 칸 — 색만으로 말하지 않는다. 놋빛 테두리 + '착' 글리프 */
+.inv .cell[data-eq] { border-color: var(--brass); box-shadow: var(--sh-slot), 0 0 0 1px var(--brass-dim); }
+.inv .cell[data-eq]::before { content:'착'; position:absolute; top:2px; right:3px;
+  font-size: var(--fs-1); font-weight:700; line-height:1; color: var(--brass); }
+
+.inv-worn { display:grid; grid-template-columns: calc(var(--slot) * 3) 1fr;
+  gap: var(--s-5); align-items:start; }
+@media (max-width: 700px) { .inv-worn { grid-template-columns: 1fr; } }
 
 /* 에셋이 0개다. 실루엣은 토큰 색과 간격만으로 세운다 —
    착용한 무기의 등급색이 칼날에 그대로 들어간다 */
@@ -429,39 +568,28 @@ const STYLE = `<style>
   background: linear-gradient(0deg, var(--brass-dim), transparent); }
 .inv-fig .floor { left:0; right:0; bottom:0; height:1px; border:0; background: var(--line); }
 
-.inv-slots { display:grid; grid-template-columns: repeat(2, var(--slot));
-  gap: var(--slot-gap); justify-content:center; }
+.inv-slots { display:grid; grid-template-columns: repeat(4, var(--slot));
+  gap: var(--slot-gap); }
 .inv-slot { display:flex; flex-direction:column; align-items:center; gap: var(--s-1); }
 .inv-slot__label { font-size: var(--fs-1); letter-spacing: var(--ls-label); color: var(--ink-3); }
 
-.inv-tools { display:flex; flex-wrap:wrap; gap: var(--s-2); align-items:center; margin-bottom: var(--s-3); }
-.inv-tools .field { flex: 1 1 100%; }
-.inv-gridwrap { max-height: calc(var(--slot) * 5 + var(--slot-gap) * 5);
-  overflow-y:auto; padding: var(--s-3) 0; }
-.inv-detail { margin-top: var(--s-4); }
+.inv-view { max-height: calc(var(--slot) * 5 + var(--slot-gap) * 5); overflow-y:auto; }
 .inv-toast { position:fixed; left:50%; bottom: var(--s-5); transform: translateX(-50%); z-index: var(--z-toast); }
 </style>`;
 
 function shell(state: State): string {
   const body = `<div class="inv">
-    <aside class="inv-side" id="inv-side">${sideHtml(state)}</aside>
-    <div class="inv-main">
-      <div class="inv-tools">
-        ${searchBar('inv-q', '이름으로 찾기', { value: state.query })}
-        <span id="inv-filters" class="u-row">${filtersHtml(state)}</span>
-      </div>
-      <div id="inv-tabs">${tabsHtml(state)}</div>
-      <div id="inv-summary">${state.tab === 'codex' ? codexSummary(state) : ''}</div>
-      <div class="inv-gridwrap" id="inv-grid">${gridHtml(state)}</div>
-      <div class="inv-detail" id="inv-detail">${detailHtml(state)}</div>
-    </div>
+    <div class="inv-tools" id="inv-tools">${toolsHtml(state)}</div>
+    <div id="inv-tabs">${tabBar(state)}</div>
+    <div class="inv-view" id="inv-view">${viewHtml(state)}</div>
+    <div id="inv-detail">${detailHtml(state)}</div>
   </div>`;
 
   const shellPanel = panel('인벤토리', body, {
     wide: true,
     id: 'inv-panel',
     headExtraHtml: `${capacityHtml(state)}${button('닫기', { id: 'inv-close', small: true })}`,
-    footerHtml: `<span class="u-fs-3 u-ink-3">칸을 두 번 누르면 대장간으로 보냅니다</span>
+    footerHtml: `<span class="u-fs-3 u-ink-3">칸을 두 번 누르면 대장간으로</span>
       <span class="u-right u-fs-3 u-ink-3">Esc · 닫기</span>`,
   });
 
@@ -473,6 +601,7 @@ function shell(state: State): string {
 let disposeTooltip: (() => void) | null = null;
 let escHandler: ((ev: KeyboardEvent) => void) | null = null;
 let toastTimer = 0;
+let focusTimer = 0;
 /**
  * 오버레이 노드는 화면이 바뀌어도 그대로 살아 있다(innerHTML만 갈린다).
  * 리스너를 떼지 않으면 로비로 돌아간 뒤에도 이 화면의 핸들러가 계속 붙어 있고,
@@ -488,18 +617,23 @@ export function closeInventory(): void {
   listeners?.abort();
   listeners = null;
   window.clearTimeout(toastTimer);
+  window.clearTimeout(focusTimer);
   overlay.close();
 }
 
 export function openInventory(opts: InventoryOpts = {}): void {
   const items = opts.items ?? MOCK_ITEMS;
+  // 저장된 착용이 우선이다. 씬이 준 것도, 자동 추천도 "비어 있을 때만" 들어간다
+  const gear = seedGearIfEmpty(opts.equipped ?? startingGear(items));
+
   const state: State = {
     viewerNick: opts.viewerNick ?? MOCK_NICK,
     items: [...items],
     archetypes: opts.archetypes ?? MOCK_ARCHETYPES,
     profile: opts.profile ?? MOCK_PROFILE,
     stackCount: opts.stackCount ?? MOCK_STACK_COUNT,
-    equipped: opts.equipped ?? autoEquip(items),
+    gear,
+    avatar: getAvatar(),
     tab: 'gear',
     query: '',
     tier: 'all',
@@ -507,6 +641,7 @@ export function openInventory(opts: InventoryOpts = {}): void {
     sort: 'tier',
     selected: null,
   };
+  state.selected = defaultSelection(state);
 
   const node = overlay.open(shell(state));
   if (!node) return;
@@ -527,26 +662,22 @@ export function openInventory(opts: InventoryOpts = {}): void {
     }, 1800);
   };
 
-  const refresh = (parts: { side?: boolean; grid?: boolean; head?: boolean } = {}): void => {
+  const refresh = (parts: { tools?: boolean; view?: boolean; head?: boolean } = {}): void => {
     const detail = pick('#inv-detail');
     if (detail) detail.innerHTML = detailHtml(state);
-    if (parts.grid !== false) {
-      const grid = pick('#inv-grid');
-      if (grid) grid.innerHTML = gridHtml(state);
-      const summary = pick('#inv-summary');
-      if (summary) summary.innerHTML = state.tab === 'codex' ? codexSummary(state) : '';
-      const filters = pick('#inv-filters');
-      if (filters) filters.innerHTML = filtersHtml(state);
-      const tabBar = pick('#inv-tabs');
-      if (tabBar) {
-        const hadFocus = tabBar.contains(document.activeElement);
-        tabBar.innerHTML = tabsHtml(state);
-        if (hadFocus) tabBar.querySelector<HTMLButtonElement>('[aria-selected="true"]')?.focus();
+    if (parts.view !== false) {
+      const view = pick('#inv-view');
+      if (view) view.innerHTML = viewHtml(state);
+      const tabBarNode = pick('#inv-tabs');
+      if (tabBarNode) {
+        const hadFocus = tabBarNode.contains(document.activeElement);
+        tabBarNode.innerHTML = tabBar(state);
+        if (hadFocus) tabBarNode.querySelector<HTMLElement>('[aria-selected="true"]')?.focus();
       }
     }
-    if (parts.side) {
-      const side = pick('#inv-side');
-      if (side) side.innerHTML = sideHtml(state);
+    if (parts.tools) {
+      const tools = pick('#inv-tools');
+      if (tools) tools.innerHTML = toolsHtml(state);
     }
     if (parts.head) {
       const cap = pick('#inv-panel .panel__head .u-num');
@@ -559,7 +690,82 @@ export function openInventory(opts: InventoryOpts = {}): void {
     else flash(`${view.archetype.name} 을(를) 대장간에 올렸습니다`);
   };
 
-  // ── 선택 ──
+  const selectCell = (cell: HTMLElement): void => {
+    const avatarId = cell.dataset.avatar;
+    state.selected = avatarId ? `${AVATAR_PREFIX}${avatarId}` : (cell.dataset.uid ?? null);
+    refresh({ view: true });
+  };
+
+  const switchTab = (key: TabKey): void => {
+    if (state.tab === key) return;
+    state.tab = key;
+    state.kind = 'all';
+    state.selected = defaultSelection(state);
+    refresh({ view: true, tools: true });
+  };
+
+  function equipItem(view: ItemView): void {
+    const slot = slotOf(view);
+    if (slot === null) {
+      flash('이 아이템은 착용할 수 없습니다');
+      return;
+    }
+    state.gear = equipGear(slot, view.instance.uid);
+    flash(`${view.archetype.name} 착용 · ${GEAR_SLOT_KO[slot]}`);
+    refresh({ view: true });
+  }
+
+  function handleAvatarAction(act: string, archetypeId: string): void {
+    const av = avatarOf(state, archetypeId);
+    if (!av) return;
+    // 여기서 스탯을 건드리지 않는 것이 §7.1 의 전부다
+    if (act === 'equip') {
+      state.avatar = equipAvatar(av.slot, archetypeId);
+      flash(`${av.name} 착용 · 외형만 바뀝니다`);
+    } else if (act === 'unequip') {
+      state.avatar = unequipAvatar(av.slot);
+      flash(`${av.name} 해제`);
+    } else return;
+    refresh({ view: true });
+  }
+
+  function handleAction(el: HTMLElement): void {
+    const act = el.dataset.act ?? '';
+    const avatarId = el.dataset.av;
+    if (avatarId !== undefined) {
+      handleAvatarAction(act, avatarId);
+      return;
+    }
+
+    const view = owned(state, el.dataset.uid ?? '');
+    if (!view) return;
+
+    if (act === 'equip') {
+      equipItem(view);
+      return;
+    }
+    if (act === 'unequip') {
+      const slot = slotOf(view);
+      if (slot === null) return;
+      state.gear = unequipGear(slot);
+      flash(`${view.archetype.name} 해제`);
+      refresh({ view: true });
+      return;
+    }
+    if (act === 'forge') {
+      sendToForge(view);
+      return;
+    }
+    if (act === 'dismantle') {
+      state.gear = releaseGearUid(view.instance.uid);
+      state.items = state.items.filter((v) => v.instance.uid !== view.instance.uid);
+      state.selected = defaultSelection(state);
+      flash(`${view.archetype.name} 분해`);
+      refresh({ view: true, head: true });
+    }
+  }
+
+  // ── 클릭 ──
   node.addEventListener(
     'click',
     (ev) => {
@@ -574,25 +780,18 @@ export function openInventory(opts: InventoryOpts = {}): void {
 
       const action = target.closest<HTMLElement>('[data-act]');
       if (action) {
-        handleAction(action.dataset.act ?? '', action.dataset.uid ?? '');
+        handleAction(action);
         return;
       }
 
       const tab = target.closest<HTMLElement>('[data-tab]');
       if (tab) {
-        state.tab = (tab.dataset.tab ?? 'gear') as TabKey;
-        state.kind = 'all';
-        state.selected = null;
-        refresh();
+        switchTab((tab.dataset.tab ?? 'gear') as TabKey);
         return;
       }
 
       const cell = target.closest<HTMLElement>('.cell[data-uid], .cell[data-avatar]');
-      if (cell) {
-        const avatarId = cell.dataset.avatar;
-        state.selected = avatarId ? `${AVATAR_PREFIX}${avatarId}` : (cell.dataset.uid ?? null);
-        refresh({ grid: true, side: true });
-      }
+      if (cell) selectCell(cell);
     },
     on,
   );
@@ -605,7 +804,7 @@ export function openInventory(opts: InventoryOpts = {}): void {
       if (!(target instanceof Element)) return;
       const cell = target.closest<HTMLElement>('.cell[data-uid]');
       const uid = cell?.dataset.uid;
-      if (!uid || uid.startsWith(CODEX_PREFIX)) return;
+      if (uid === undefined || uid.startsWith(CODEX_PREFIX)) return;
       const view = owned(state, uid);
       if (view) sendToForge(view);
     },
@@ -618,14 +817,41 @@ export function openInventory(opts: InventoryOpts = {}): void {
       if (ev.key !== 'Enter' && ev.key !== ' ') return;
       const target = ev.target;
       if (!(target instanceof Element)) return;
+
+      const tab = target.closest<HTMLElement>('[data-tab]');
+      if (tab) {
+        ev.preventDefault();
+        switchTab((tab.dataset.tab ?? 'gear') as TabKey);
+        return;
+      }
       const cell = target.closest<HTMLElement>('.cell[data-uid], .cell[data-avatar]');
       if (!cell) return;
       ev.preventDefault();
-      const avatarId = cell.dataset.avatar;
-      state.selected = avatarId ? `${AVATAR_PREFIX}${avatarId}` : (cell.dataset.uid ?? null);
-      refresh({ grid: true, side: true });
+      selectCell(cell);
     },
     on,
+  );
+
+  // ── 접기: 열릴 때만 몸통을 만든다. toggle 은 버블링하지 않으므로 캡처로 받는다 ──
+  node.addEventListener(
+    'toggle',
+    (ev) => {
+      const el = ev.target;
+      if (!(el instanceof HTMLDetailsElement)) return;
+
+      if (el.id === 'inv-fold') {
+        const body = el.querySelector<HTMLElement>('#inv-fold-body');
+        if (body) body.innerHTML = el.open ? filtersHtml(state) : '';
+        return;
+      }
+      const uid = el.dataset.more;
+      if (uid === undefined) return;
+      const body = el.querySelector<HTMLElement>('.more__body');
+      if (!body) return;
+      const view = owned(state, uid);
+      body.innerHTML = el.open && view ? actionRow(view, secondaryActions()) : '';
+    },
+    { ...on, capture: true },
   );
 
   // ── 검색 · 필터 ──
@@ -636,8 +862,8 @@ export function openInventory(opts: InventoryOpts = {}): void {
       if (!(target instanceof HTMLInputElement) || target.id !== 'inv-q') return;
       state.query = target.value;
       state.selected = null;
-      const grid = pick('#inv-grid');
-      if (grid) grid.innerHTML = gridHtml(state);
+      const view = pick('#inv-view');
+      if (view) view.innerHTML = viewHtml(state);
       const detail = pick('#inv-detail');
       if (detail) detail.innerHTML = detailHtml(state);
     },
@@ -654,44 +880,10 @@ export function openInventory(opts: InventoryOpts = {}): void {
       else if (target.id === 'inv-sort') state.sort = target.value as SortKey;
       else return;
       state.selected = null;
-      refresh();
+      refresh({ view: true });
     },
     on,
   );
-
-  function handleAction(act: string, uid: string): void {
-    const view = owned(state, uid);
-    if (!view) return;
-
-    if (act === 'equip') {
-      const slot = slotOf(view);
-      if (!slot) return;
-      state.equipped[slot] = uid;
-      flash(`${view.archetype.name} 을(를) 착용했습니다`);
-      refresh({ grid: true, side: true });
-      return;
-    }
-    if (act === 'unequip') {
-      const slot = slotOf(view);
-      if (!slot) return;
-      state.equipped[slot] = null;
-      flash(`${view.archetype.name} 을(를) 해제했습니다`);
-      refresh({ grid: true, side: true });
-      return;
-    }
-    if (act === 'forge') {
-      sendToForge(view);
-      return;
-    }
-    if (act === 'dismantle') {
-      const slot = slotOf(view);
-      if (slot && state.equipped[slot] === uid) state.equipped[slot] = null;
-      state.items = state.items.filter((v) => v.instance.uid !== uid);
-      state.selected = null;
-      flash(`${view.archetype.name} 을(를) 분해했습니다`);
-      refresh({ grid: true, side: true, head: true });
-    }
-  }
 
   // ── 떠 있는 툴팁 ──
   disposeTooltip = mountFloatingTooltip(node, {
@@ -707,5 +899,16 @@ export function openInventory(opts: InventoryOpts = {}): void {
   window.addEventListener('keydown', escHandler);
 
   // 검색이 코어 기능이므로 열리자마자 커서가 검색창에 있다 (§3.2)
-  pick<HTMLInputElement>('#inv-q')?.focus();
+  //
+  // ⚠ 같은 태스크에서 포커스를 주면 안 된다. 이 화면을 여는 것은 게임 안의 [I] 키인데,
+  //    그 keydown 의 기본 동작(문자 입력)이 아직 남아 있어서 방금 포커스를 받은 검색창에
+  //    'i' 가 그대로 찍힌다. 그러면 열자마자 검색어가 'i' 라 그리드가 비고 착용 버튼이
+  //    사라진다(E2E [E7] 이 여기서 깨졌다). 다음 태스크로 미루면 문자 입력이 끝난 뒤다.
+  const searchBox = pick<HTMLInputElement>('#inv-q');
+  if (searchBox) {
+    focusTimer = window.setTimeout(() => {
+      // 미루는 사이에 화면이 닫혔을 수 있다
+      if (searchBox.isConnected) searchBox.focus();
+    }, 0);
+  }
 }

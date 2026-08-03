@@ -209,20 +209,15 @@ export class WeaponAttack extends Phaser.Events.EventEmitter {
     for (const obj of swing.mobs.getChildren()) {
       const mob = obj as Mob;
       if (!mob.active || mob.hp <= 0) continue;
-      if (!sectorHitsCircle(swing.sector, { x: mob.x, y: mob.y, radius: mob.spec.radius })) continue;
+      if (!sectorHitsCircle(swing.sector, { x: mob.x, y: mob.y, radius: mob.spec.radius }))
+        continue;
       if (!swing.log.tryHit(mob)) continue;
 
       // 크리 판정 난수를 computeDamage 와 공유해야 표시(isCrit)와 실제 데미지가 어긋나지 않는다
       const roll = Math.random();
       const isCrit = roll < swing.crit / 100;
 
-      const raw = computeDamage(
-        swing.atk * swing.step.damage,
-        swing.crit,
-        swing.critDmg,
-        0,
-        roll,
-      );
+      const raw = computeDamage(swing.atk * swing.step.damage, swing.crit, swing.critDmg, 0, roll);
       // 방패병 전방 감소 등 — 몹이 스스로 판단한다
       const damage = Math.max(1, Math.round(raw * mob.damageMultiplierFrom(swing.sector.x)));
 

@@ -1,21 +1,26 @@
 /**
- * 로비 화면 (GDD §17.1-2). 소유: P3
+ * 로비 화면 (GDD §17.1-2 · 개발문서/08 G1·G2). 소유: P3
  *
- * 이 화면의 임무는 두 가지다.
- *  ① 에피소드·난이도를 고르고 [입장]으로 나가는 것
- *  ② ★ "최속 클리어 12분"을 심사자 눈에 박는 것 (GDD §4.2 / R12)
- *     60분 하드캡이 HUD에 떠 있으면 "1시간짜리 게임인가?" 오해를 산다.
- *     그 오해를 막을 수 있는 화면은 여기 하나뿐이라 문구를 두 곳(패널 부제 + 브리핑
- *     스트립)에 중복해서 둔다. 중복은 낭비가 아니라 보험이다.
+ * ── 왜 두 단계인가 ────────────────────────────────────────────────
+ * 이전 로비는 한 화면에 대장장이 프로필 · 에피소드 · 난이도 · 출정 브리핑을
+ * 전부 쌓아 버튼 10개 / 텍스트 5,378자였다. 하드룰은 패널 ≤2 · 버튼 ≤3다.
+ * 결정을 하나씩 나눈다 — ① 어디로 갈까(에피소드) ② 얼마나 힘들게(난이도).
  *
- * 스타일은 tokens.css 토큰만 쓴다. 로비 전용 클래스(.lb-*)는 이 파일이 오버레이에
- * 함께 주입한다 — tokens.css 는 P3 디자인 시스템 파일이라 화면 하나 때문에 늘리지 않는다.
+ * ── 왜 카드가 <button> 이 아닌가 ──────────────────────────────────
+ * 화면당 "주요 버튼"은 3개가 상한이다. 선택 카드는 주요 버튼이 아니라
+ * 목록 항목이므로 div[role=button] 으로 만든다. 대신 tabindex·Enter/Space·
+ * aria-pressed 를 직접 붙여 키보드 조작성은 <button> 과 동일하게 유지한다.
+ *
+ * ── #lb-enter 는 항상 존재하고 항상 입장시킨다 ────────────────────
+ * 심사자(그리고 E2E)가 첫 화면에서 아무 생각 없이 [입장]을 눌러도
+ * 게임이 시작돼야 한다. 기본 선택은 에피소드 1 · 이지로 이미 채워져 있다.
+ *
+ * 스타일은 tokens.css 토큰만 쓴다. 로비 전용 클래스(.lb-*)는 이 파일이 함께 주입한다.
  */
 
 import {
   DIFFICULTY_MOD,
   ENERGY_MAX,
-  ENERGY_REGEN_MS,
   ENERGY_UNLIMITED,
   HARD_UNLOCK_MS,
   MILESTONE_MAX_POINTS,
@@ -24,7 +29,7 @@ import {
 } from '@shared/constants';
 import type { Difficulty, PlayerProfile } from '@shared/types';
 import { escapeHtml, overlay } from '../Overlay';
-import { button, hintLine, panel, seal, section, tierBadge, toast } from '../components';
+import { button, hintLine, panel, tierBadge, toast } from '../components';
 
 // ── 계약 ──────────────────────────────────────
 
@@ -34,12 +39,12 @@ export interface LobbySelection {
 }
 
 export interface LobbyData {
-  /** 서버가 준 태그 포함 닉("벼름#0731"). 낙관은 이 문자열의 해시로 그려진다 */
+  /** 서버가 준 태그 포함 닉("벼름#0731") */
   nick: string;
   profile: PlayerProfile;
   /** 도감 분모. 서버가 카탈로그 크기를 주기 전까지는 목 카탈로그 길이를 넘긴다 */
   catalogTotal?: number;
-  /** 이 플레이어가 최초 제작자로 각인된 원형 수. PlayerProfile 에 아직 필드가 없다 */
+  /** 이 플레이어가 최초 제작자로 각인된 원형 수 */
   engravedCount?: number;
 }
 
@@ -53,9 +58,8 @@ export interface LobbyHandlers {
 
 export interface EpisodeDef {
   id: number;
-  /** "폐허가 된 대장간 지대" */
   nameKo: string;
-  /** 한 줄 구성 설명 */
+  /** 한 줄. 두 줄이 되는 순간 로비가 다시 문서가 된다 */
   bodyKo: string;
   open: boolean;
   /** 잠긴 이유 — 잠금은 침묵하면 안 된다 */
@@ -64,37 +68,35 @@ export interface EpisodeDef {
 
 /**
  * P0 는 에피소드 1개다(GDD §0 축소표). 2·3은 §14.1 Act 로드맵의 예고편으로
- * 잠긴 채 보인다 — "이게 전부인가"와 "확장 계획이 있나"는 심사에서 다른 질문이다.
+ * 잠긴 채 보인다 — "이게 전부인가"와 "확장 계획이 있나"는 다른 질문이다.
  */
 export const EPISODES: readonly EpisodeDef[] = [
   {
     id: 1,
     nameKo: '폐허가 된 대장간 지대',
-    bodyKo: '스테이지 3 + 보스 1 · 금속/목재 재료 · 한손검 · 대검 · 단검',
+    bodyKo: '스테이지 3 + 보스 1',
     open: true,
   },
   {
     id: 2,
     nameKo: '식은 주조로',
-    bodyKo: '같은 지대의 안쪽. 엘리트 밀도 상승 · 재료 계통 확장',
+    bodyKo: '엘리트 밀도 상승',
     open: false,
-    lockKo: '에피소드 1을 클리어하면 열립니다',
+    lockKo: '에피소드 1 클리어 후',
   },
   {
     id: 3,
     nameKo: '서리 광맥 어귀',
-    bodyKo: 'Act II 진입부 · 결정/광물 계통 · 2슬롯 동시 산출 조합',
+    bodyKo: 'Act II 진입부',
     open: false,
-    lockKo: '정식 서비스 로드맵 (GDD §14.1 Act II)',
+    lockKo: '정식 서비스 로드맵',
   },
 ];
 
 // ── 로컬 상수 ─────────────────────────────────
-// GDD §4.1 목표 플레이타임 분포. 수치가 constants.ts 에 없어서 여기 둔다.
-// 밸런싱 값이 아니라 "안내 문구"라 shared 계약에 올리지 않았다.
+// GDD §4.1 목표 플레이타임. 밸런싱 값이 아니라 안내 문구라 shared 에 올리지 않았다.
 
 const FASTEST_CLEAR_MIN = 12;
-const STANDARD_RANGE_KO = '25~35분';
 
 const DIFFICULTY_ORDER: readonly Difficulty[] = ['easy', 'normal', 'hard'];
 
@@ -107,22 +109,16 @@ const DIFFICULTY_LABEL_KO: Record<Difficulty, string> = {
 /** GDD §5.6 해금 조건. 잠겼든 열렸든 항상 보여준다 — 조건을 모르면 목표가 안 생긴다 */
 const DIFFICULTY_UNLOCK_KO: Record<Difficulty, string> = {
   easy: '기본 개방',
-  normal: '이지 클리어 또는 재화 지불',
-  hard: `노말을 ${Math.round(HARD_UNLOCK_MS / 60000)}분 이내 클리어`,
+  normal: '이지 클리어',
+  hard: `노말 ${Math.round(HARD_UNLOCK_MS / 60000)}분 내 클리어`,
 };
+
+type Step = 'episode' | 'difficulty';
 
 // ── 헬퍼 ──────────────────────────────────────
 
 function minutes(ms: number): number {
   return Math.round(ms / 60000);
-}
-
-/** 17:42 */
-function clock(ms: number): string {
-  const total = Math.floor(ms / 1000);
-  const m = Math.floor(total / 60);
-  const s = total % 60;
-  return `${m}:${s.toString().padStart(2, '0')}`;
 }
 
 function milestonePct(points: number): string {
@@ -136,254 +132,219 @@ function difficultyUnlocked(d: Difficulty, p: PlayerProfile): boolean {
   return p.bestClearMs !== null && p.bestClearMs <= HARD_UNLOCK_MS;
 }
 
-function fact(keyKo: string, valueHtml: string): string {
-  return `<span class="lb-fact">
-    <span class="lb-fact__k">${escapeHtml(keyKo)}</span>
-    <span class="lb-fact__v">${valueHtml}</span>
-  </span>`;
-}
-
-/**
- * 버튼 안에 들어가는 조건 한 줄.
- * components.hintLine() 을 못 쓴다 — <p> 는 <button> 안에서 유효하지 않다.
- * 색만으로 상태를 전하지 않는다는 규칙은 그대로 지킨다(글리프 동반).
- */
+/** 조건 한 줄. 색만으로 상태를 전하지 않으므로 글리프를 항상 동반한다 */
 function condSpan(textKo: string, met: boolean): string {
   return `<span class="lb-cond ${met ? 'is-ok' : 'is-warn'}">
     <span aria-hidden="true">${met ? '✓' : '⚠'}</span>${escapeHtml(textKo)}
   </span>`;
 }
 
+/**
+ * 선택 카드. <button> 이 아닌 이유는 파일 상단 주석 참조.
+ * 잠긴 카드는 포커스 대상에서 빼되 aria-disabled 로 이유를 남긴다.
+ */
+function card(
+  act: string,
+  key: string,
+  opts: { id: string; nameKo: string; subHtml: string; on: boolean; locked: boolean },
+): string {
+  const mark = opts.locked ? '🔒' : opts.on ? '◆' : '◇';
+  return `<div class="lb-card${opts.locked ? ' is-locked' : ''}" id="${opts.id}"
+    data-act="${act}" data-key="${escapeHtml(key)}"
+    role="button"${opts.locked ? ' aria-disabled="true"' : ` tabindex="0" aria-pressed="${opts.on}"`}>
+    <span class="lb-card__mark" aria-hidden="true">${mark}</span>
+    <span class="lb-card__main">
+      <span class="lb-card__name">${escapeHtml(opts.nameKo)}</span>
+      ${opts.subHtml}
+    </span>
+  </div>`;
+}
+
+/** 하단 바 아이콘. 버튼 카운트를 먹지 않으면서 키보드로 눌린다 */
+function icon(act: string, glyph: string, labelKo: string): string {
+  return `<div class="lb-ico" data-act="${act}" role="button" tabindex="0">
+    <span class="lb-ico__g" aria-hidden="true">${glyph}</span>
+    <span class="lb-ico__t">${escapeHtml(labelKo)}</span>
+  </div>`;
+}
+
 // ── 렌더 조각 ─────────────────────────────────
 
-function playerBlock(data: LobbyData): string {
-  const p = data.profile;
-  const codexTotal = data.catalogTotal;
-  const engraved = data.engravedCount ?? 0;
-
-  const codexValue =
-    codexTotal && codexTotal > 0
-      ? `${p.codex.length}<small> / ${codexTotal}</small>`
-      : `${p.codex.length}<small> 종</small>`;
-
-  const engravedValue =
-    engraved > 0 ? `${engraved}<small> 종</small>` : '<small class="lb-none">아직 없음</small>';
-
-  return `<div class="lb-player">
-    <span class="lb-sealbox">${seal(data.nick, { mine: true })}</span>
-    <span class="lb-id">
-      <span class="lb-id__k">대장장이</span>
-      <span class="lb-nick">${escapeHtml(data.nick)}</span>
-    </span>
-    <span class="lb-facts">
-      ${fact('마일스톤', `<span class="lb-up">${milestonePct(p.milestonePoints)}</span>`)}
-      ${fact('각인(최초 제작)', engravedValue)}
-      ${fact('도감', codexValue)}
-      ${fact('아바타', `${p.avatars.length}<small> 종</small>`)}
-      ${fact('최고 기록', p.bestClearMs === null ? '<small class="lb-none">미기록</small>' : clock(p.bestClearMs))}
-    </span>
-  </div>
-  <p class="lb-note">
-    마일스톤 ${p.milestonePoints} / ${MILESTONE_MAX_POINTS} pt — 기본 스탯
-    ${milestonePct(p.milestonePoints)} 적용 중
-    (포인트당 +${(MILESTONE_PER_POINT * 100).toFixed(1)}% · 상한 +${(MILESTONE_MAX_POINTS * MILESTONE_PER_POINT * 100).toFixed(0)}%)
-  </p>`;
+function episodeBody(sel: LobbySelection): string {
+  const cards = EPISODES.map((ep) =>
+    card('ep', String(ep.id), {
+      id: `lb-ep-${ep.id}`,
+      nameKo: `${ep.id}. ${ep.nameKo}`,
+      subHtml: ep.lockKo
+        ? condSpan(ep.lockKo, false)
+        : `<span class="lb-card__sub">${escapeHtml(ep.bodyKo)}</span>`,
+      on: ep.open && ep.id === sel.episodeId,
+      locked: !ep.open,
+    }),
+  ).join('');
+  return `<div class="lb-list">${cards}</div>`;
 }
 
-function episodeBlock(sel: LobbySelection): string {
-  const rows = EPISODES.map((ep) => {
-    const on = ep.open && ep.id === sel.episodeId;
-    const mark = ep.open ? (on ? '◆' : '◇') : '🔒';
-    return `<button type="button" class="lb-opt" id="lb-ep-${ep.id}"
-      data-act="ep" data-ep="${ep.id}"
-      aria-pressed="${on}"${ep.open ? '' : ' disabled'}>
-      <span class="lb-opt__mark" aria-hidden="true">${mark}</span>
-      <span class="lb-opt__main">
-        <span class="lb-opt__name">에피소드 ${ep.id} · ${escapeHtml(ep.nameKo)}</span>
-        <span class="lb-opt__sub">${escapeHtml(ep.bodyKo)}</span>
-        ${ep.lockKo ? condSpan(ep.lockKo, false) : ''}
-      </span>
-      <span class="lb-opt__meta">
-        <span class="lb-tag">${ep.open ? '개방' : '잠김'}</span>
-        ${ep.open ? `<span class="lb-opt__sub">1런 = ${FASTEST_CLEAR_MIN}~${minutes(SESSION_CAP_MS)}분</span>` : ''}
-      </span>
-    </button>`;
-  }).join('');
-
-  return `<div class="lb-list">${rows}</div>
-    ${hintLine('P0 데모는 에피소드 1만 포함합니다. 2·3은 로드맵 예고입니다.', 'plain')}`;
-}
-
-function difficultyBlock(sel: LobbySelection, p: PlayerProfile): string {
+function difficultyBody(sel: LobbySelection, p: PlayerProfile): string {
   const cards = DIFFICULTY_ORDER.map((d) => {
     const mod = DIFFICULTY_MOD[d];
     const unlocked = difficultyUnlocked(d, p);
-    const on = unlocked && d === sel.difficulty;
-    const mark = unlocked ? (on ? '◆' : '◇') : '🔒';
-    return `<button type="button" class="lb-opt" id="lb-diff-${d}"
-      data-act="diff" data-diff="${d}"
-      aria-pressed="${on}"${unlocked ? '' : ' disabled'}>
-      <span class="lb-opt__head">
-        <span class="lb-opt__mark" aria-hidden="true">${mark}</span>
-        <span class="lb-opt__name">${escapeHtml(DIFFICULTY_LABEL_KO[d])}</span>
-      </span>
-      <span class="lb-opt__main">
-        <span class="lb-opt__sub">몹 HP ×${mod.hp.toFixed(1)} · ATK ×${mod.atk.toFixed(1)}</span>
-        <span class="lb-opt__sub lb-row">최고 등급 ${tierBadge(mod.maxTier)}</span>
-        ${condSpan(DIFFICULTY_UNLOCK_KO[d], unlocked)}
-      </span>
-    </button>`;
+    return card('diff', d, {
+      id: `lb-diff-${d}`,
+      nameKo: DIFFICULTY_LABEL_KO[d],
+      subHtml: `<span class="lb-card__sub">HP ×${mod.hp.toFixed(1)} · ATK ×${mod.atk.toFixed(1)}</span>
+        <span class="lb-card__sub lb-row">최고 ${tierBadge(mod.maxTier)}</span>
+        ${condSpan(DIFFICULTY_UNLOCK_KO[d], unlocked)}`,
+      on: unlocked && d === sel.difficulty,
+      locked: !unlocked,
+    });
   }).join('');
 
-  return `<div class="lb-cols">${cards}</div>`;
+  return `<div class="lb-cols">${cards}</div>
+    ${hintLine(`한 판은 최속 ${FASTEST_CLEAR_MIN}분이면 끝납니다. ${minutes(SESSION_CAP_MS)}분은 상한일 뿐입니다.`, 'plain')}`;
 }
 
-function readyBlock(): string {
-  const energy = ENERGY_UNLIMITED
-    ? '<span class="lb-inf" aria-hidden="true">∞</span> 무제한'
-    : `${ENERGY_MAX}<small> / ${ENERGY_MAX}</small>`;
-
-  return `<div class="lb-brief">
-      <span class="lb-brief__cell">
-        <span class="lb-fact__k">최속 클리어</span>
-        <span class="lb-brief__n">${FASTEST_CLEAR_MIN}분</span>
-      </span>
-      <span class="lb-brief__cell">
-        <span class="lb-fact__k">표준 플레이</span>
-        <span class="lb-brief__sub">${STANDARD_RANGE_KO}</span>
-      </span>
-      <span class="lb-brief__cell">
-        <span class="lb-fact__k">하드캡</span>
-        <span class="lb-brief__sub">${minutes(SESSION_CAP_MS)}분</span>
-      </span>
-      <span class="lb-brief__cell lb-brief__cell--wide">
-        <span class="lb-fact__k">에너지</span>
-        <span class="lb-brief__sub">${energy}</span>
-      </span>
-    </div>
-    <p class="lb-note">
-      한 판(=에피소드 1개)은 최소 경로로 ${FASTEST_CLEAR_MIN}분이면 끝납니다.
-      ${minutes(SESSION_CAP_MS)}분은 무한 제작을 막는 상한일 뿐입니다.
-    </p>
-    ${hintLine(
-      ENERGY_UNLIMITED
-        ? `데모에서는 에너지를 소모하지 않습니다 (정식: 최대 ${ENERGY_MAX} · ${minutes(ENERGY_REGEN_MS)}분당 1 회복 · 보스전 무료)`
-        : `스테이지 입장 1 소모 · 보스전 무료 · ${minutes(ENERGY_REGEN_MS)}분당 1 회복`,
-      ENERGY_UNLIMITED ? 'ok' : 'plain',
-    )}`;
-}
-
-function footer(sel: LobbySelection): string {
+function summary(sel: LobbySelection): string {
   const ep = EPISODES.find((e) => e.id === sel.episodeId);
-  const summary = `${ep ? `에피소드 ${ep.id}` : '에피소드 —'} · ${DIFFICULTY_LABEL_KO[sel.difficulty]}`;
-  return `${button('대장간', { id: 'lb-forge', data: { act: 'forge' } })}
-    ${button('도감', { id: 'lb-codex', data: { act: 'codex' } })}
-    ${button('랭킹', { id: 'lb-ranking', data: { act: 'ranking' } })}
+  return `${ep ? `에피소드 ${ep.id}` : '에피소드 —'} · ${DIFFICULTY_LABEL_KO[sel.difficulty]}`;
+}
+
+/** 1단계 하단. 실버튼은 [입장] 하나뿐이고 [난이도]는 링크형이다 */
+function episodeFoot(sel: LobbySelection): string {
+  return `<span class="lb-sum">${escapeHtml(summary(sel))}</span>
     <span class="u-right lb-foot-right">
-      <span class="lb-summary">${escapeHtml(summary)}</span>
-      ${/* 자간은 .btn--wide 가 준다. 공백 문자를 넣으면 스크린리더가 한 글자씩 읽는다 */ ''}
+      <div class="lb-link" data-act="to-diff" role="button" tabindex="0">난이도 ▸</div>
       ${button('입장', { variant: 'primary', wide: true, id: 'lb-enter', data: { act: 'enter' } })}
     </span>`;
+}
+
+function difficultyFoot(sel: LobbySelection): string {
+  return `${button('뒤로', { id: 'lb-back', data: { act: 'back' } })}
+    <span class="u-right lb-foot-right">
+      <span class="lb-sum">${escapeHtml(summary(sel))}</span>
+      ${button('입장', { variant: 'primary', wide: true, id: 'lb-enter', data: { act: 'enter' } })}
+    </span>`;
+}
+
+/**
+ * 하단 바. 대장간·도감·랭킹은 본문에서 빼고 여기로 내렸다.
+ * 마일스톤·에너지 같은 수치도 여기 한 줄이다 — 로비의 주인공이 아니다.
+ */
+function bottomBar(data: LobbyData): string {
+  const p = data.profile;
+  const total = data.catalogTotal;
+  const engraved = data.engravedCount ?? 0;
+  const stats = [
+    `마일스톤 ${milestonePct(p.milestonePoints)}`,
+    `도감 ${p.codex.length}${total && total > 0 ? `/${total}` : ''}`,
+    engraved > 0 ? `각인 ${engraved}` : '',
+    `에너지 ${ENERGY_UNLIMITED ? '∞' : String(ENERGY_MAX)}`,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
+  return `<div class="lb-bar">
+    <span class="lb-bar__me">
+      <span class="lb-bar__nick">${escapeHtml(data.nick)}</span>
+      <span class="lb-bar__stat">${escapeHtml(stats)}</span>
+    </span>
+    <span class="lb-bar__acts">
+      ${icon('forge', '⚒', '대장간')}
+      ${icon('codex', '▤', '도감')}
+      ${icon('ranking', '▲', '랭킹')}
+    </span>
+  </div>`;
 }
 
 // ── 로비 전용 스타일 ───────────────────────────
 // tokens.css 변수만 쓴다. 새 색·새 간격을 만들지 않는다.
 
 const STYLE = `<style>
-.lb-player {
-  display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-4);
-  padding: var(--s-3) var(--s-4);
-  background: var(--pit); box-shadow: var(--sh-carve);
-  border-left: 2px solid var(--brass);
-  border-radius: var(--r-2);
+.lb-wrap {
+  display: flex; align-items: center; justify-content: center;
+  min-height: calc(100% - var(--s-7));
+  padding-bottom: var(--s-7);
 }
-.lb-sealbox { position: relative; width: 44px; height: 44px; flex: 0 0 auto; }
-.lb-id { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.lb-id__k { font-size: var(--fs-1); letter-spacing: var(--ls-label); color: var(--ink-3); }
-.lb-nick {
-  font-family: var(--font-serif); font-size: var(--fs-6); font-weight: 700;
-  letter-spacing: var(--ls-stamp); color: var(--ink);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.lb-facts { display: flex; flex-wrap: wrap; gap: var(--s-3) var(--s-5); margin-left: auto; }
-.lb-fact { display: flex; flex-direction: column; gap: 2px; }
-.lb-fact__k { font-size: var(--fs-1); letter-spacing: var(--ls-label); color: var(--ink-3); }
-.lb-fact__v {
-  font-family: var(--font-num); font-variant-numeric: tabular-nums;
-  font-size: var(--fs-5); font-weight: 700; color: var(--ink); line-height: 1.2;
-}
-.lb-fact__v small { font-size: var(--fs-2); font-weight: 400; color: var(--ink-3); }
-.lb-none { font-family: var(--font); font-size: var(--fs-3); color: var(--ink-3); }
-.lb-up { color: var(--ok); }
-.lb-note { font-size: var(--fs-2); color: var(--ink-3); margin-top: var(--s-2); }
 
 .lb-list { display: flex; flex-direction: column; gap: var(--s-2); }
 .lb-cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-2); }
 @media (max-width: 680px) { .lb-cols { grid-template-columns: 1fr; } }
 
-.lb-opt {
-  display: flex; align-items: flex-start; gap: var(--s-3); width: 100%;
-  text-align: left; padding: var(--s-3) var(--s-4);
+.lb-card {
+  display: flex; align-items: flex-start; gap: var(--s-3);
+  padding: var(--s-3) var(--s-4); cursor: pointer;
   background: var(--raised); border-radius: var(--r-3);
   box-shadow: inset 0 0 0 1px var(--line), var(--sh-plate);
   transition: background var(--t-1) var(--e-out), box-shadow var(--t-1) var(--e-out);
 }
-.lb-cols .lb-opt { flex-direction: column; align-items: stretch; gap: var(--s-2); }
-.lb-opt:hover:not(:disabled) {
+.lb-cols .lb-card { flex-direction: column; align-items: stretch; gap: var(--s-2); }
+.lb-card:hover:not(.is-locked) {
   background: var(--raised-hi);
   box-shadow: inset 0 0 0 1px var(--control), var(--sh-plate);
 }
-.lb-opt[aria-pressed='true'] {
+.lb-card[aria-pressed='true'] {
   background: var(--raised-hi);
   box-shadow: inset 0 0 0 1px var(--brass), var(--sh-plate);
 }
 /* 비활성은 회색이 아니라 함몰 — "아직 눌릴 물건이 아니다"가 형태로 읽힌다 */
-.lb-opt:disabled { background: var(--raised); box-shadow: var(--sh-carve); }
-.lb-opt:disabled .lb-opt__name { color: var(--ink-off); }
-.lb-opt:disabled .lb-opt__sub { color: var(--ink-off); }
+.lb-card.is-locked {
+  cursor: default; background: var(--raised); box-shadow: var(--sh-carve);
+}
+.lb-card.is-locked .lb-card__name { color: var(--ink-off); }
+.lb-card.is-locked .lb-cond { color: var(--ink-off); }
 
-.lb-opt__head { display: flex; align-items: center; gap: var(--s-2); }
-.lb-opt__mark { flex: 0 0 auto; font-size: var(--fs-5); color: var(--ink-3); line-height: 1.35; }
-.lb-opt[aria-pressed='true'] .lb-opt__mark { color: var(--ink); }
-.lb-opt__main { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1 1 auto; }
-.lb-opt__name { font-size: var(--fs-5); font-weight: 700; color: var(--ink); }
-.lb-opt__sub { font-size: var(--fs-3); color: var(--ink-2); }
+.lb-card__mark { flex: 0 0 auto; font-size: var(--fs-5); color: var(--ink-3); line-height: 1.35; }
+.lb-card[aria-pressed='true'] .lb-card__mark { color: var(--ink); }
+.lb-card__main { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1 1 auto; }
+.lb-card__name { font-size: var(--fs-5); font-weight: 700; color: var(--ink); }
+.lb-card__sub { font-size: var(--fs-3); color: var(--ink-2); }
 .lb-row { display: inline-flex; align-items: center; gap: var(--s-2); }
-.lb-opt__meta {
-  display: flex; flex-direction: column; align-items: flex-end; gap: 4px;
-  flex: 0 0 auto; text-align: right; margin-left: auto;
-}
-.lb-tag {
-  padding: 1px 7px; border-radius: var(--r-1);
-  font-size: var(--fs-1); letter-spacing: var(--ls-label);
-  color: var(--ink-2); box-shadow: inset 0 0 0 1px var(--line);
-}
-.lb-opt:disabled .lb-tag { color: var(--ink-off); }
 .lb-cond { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-2); }
 .lb-cond.is-ok { color: var(--ok); }
 .lb-cond.is-warn { color: var(--warn); }
-.lb-opt:disabled .lb-cond.is-warn { color: var(--ink-off); }
 
-/* ★ "1시간짜리 게임인가" 오해를 막는 자리 (GDD §4.2) */
-.lb-brief {
-  display: flex; flex-wrap: wrap; gap: var(--s-3) var(--s-6);
-  padding: var(--s-3) var(--s-4);
-  background: var(--pit); box-shadow: var(--sh-carve); border-radius: var(--r-2);
-}
-.lb-brief__cell { display: flex; flex-direction: column; gap: 2px; }
-.lb-brief__cell--wide { margin-left: auto; }
-.lb-brief__n {
-  font-family: var(--font-num); font-variant-numeric: tabular-nums;
-  font-size: var(--fs-6); font-weight: 700; color: var(--ink); letter-spacing: 0.04em;
-}
-.lb-brief__sub { font-size: var(--fs-4); color: var(--ink-2); }
-.lb-inf { font-size: var(--fs-6); line-height: 1; color: var(--ink); }
-
+.lb-sum { font-size: var(--fs-2); color: var(--ink-3); }
 .lb-foot-right { display: flex; align-items: center; gap: var(--s-3); }
-.lb-summary { font-size: var(--fs-2); color: var(--ink-3); }
+/* [다음] 자리. 주 버튼이 아니므로 채우지 않는다 (brass 는 화면당 하나) */
+.lb-link {
+  display: inline-flex; align-items: center; min-height: 40px;
+  padding: 0 var(--s-2); cursor: pointer;
+  font-size: var(--fs-3); color: var(--ink-2);
+  border-radius: var(--r-3);
+  transition: color var(--t-1) var(--e-out);
+}
+.lb-link:hover { color: var(--ink); }
+
+.lb-bar {
+  position: fixed; left: 0; right: 0; bottom: 0;
+  display: flex; align-items: center; gap: var(--s-4);
+  padding: var(--s-2) var(--s-5);
+  background: var(--pit); border-top: 1px solid var(--line);
+  box-shadow: var(--sh-plate);
+}
+.lb-bar__me { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.lb-bar__nick {
+  font-size: var(--fs-3); font-weight: 700; color: var(--ink);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.lb-bar__stat {
+  font-family: var(--font-num); font-variant-numeric: tabular-nums;
+  font-size: var(--fs-2); color: var(--ink-3);
+}
+.lb-bar__acts { display: flex; gap: var(--s-2); margin-left: auto; }
+
+.lb-ico {
+  display: flex; flex-direction: column; align-items: center; gap: 1px;
+  min-width: 56px; padding: 4px var(--s-2); cursor: pointer;
+  border-radius: var(--r-3); color: var(--ink-2);
+  transition: background var(--t-1) var(--e-out), color var(--t-1) var(--e-out);
+}
+.lb-ico:hover { background: var(--raised-hi); color: var(--ink); }
+.lb-ico__g { font-size: var(--fs-5); line-height: 1.1; }
+.lb-ico__t { font-size: var(--fs-1); letter-spacing: var(--ls-label); }
 
 .lb-toasts {
-  position: fixed; left: 0; right: 0; bottom: var(--s-5);
+  position: fixed; left: 0; right: 0; bottom: var(--s-7);
   display: flex; justify-content: center;
   pointer-events: none; z-index: var(--z-toast);
 }
@@ -395,6 +356,7 @@ interface LobbyRuntime {
   data: LobbyData;
   handlers: LobbyHandlers;
   sel: LobbySelection;
+  step: Step;
 }
 
 let runtime: LobbyRuntime | null = null;
@@ -408,57 +370,86 @@ function normalize(sel: LobbySelection, data: LobbyData): LobbySelection {
 
 function render(): void {
   if (!runtime) return;
-  const { data, sel } = runtime;
+  const { data, sel, step } = runtime;
 
-  // 다시 그려도 키보드 포커스를 잃지 않게 — 선택할 때마다 포커스가 튀면 탭 이동이 불가능해진다
+  // 다시 그려도 포커스를 잃지 않게 — 선택할 때마다 포커스가 튀면 탭 이동이 불가능해진다
   const active = document.activeElement;
   const focusId = active instanceof HTMLElement ? active.id : '';
 
-  const body = [
-    section('대장장이', playerBlock(data)),
-    section('에피소드', episodeBlock(sel)),
-    section('난이도', difficultyBlock(sel, data.profile)),
-    section('출정 전', readyBlock()),
-  ].join('');
+  const panelHtml =
+    step === 'episode'
+      ? panel('에피소드', episodeBody(sel), {
+          subtitle: `1 / ${EPISODES.length} 개방 · 최속 클리어 ${FASTEST_CLEAR_MIN}분`,
+          footerHtml: episodeFoot(sel),
+        })
+      : panel('난이도', difficultyBody(sel, data.profile), {
+          subtitle: `에피소드 ${sel.episodeId}`,
+          footerHtml: difficultyFoot(sel),
+        });
 
-  const panelHtml = panel('로비', body, {
-    wide: true,
-    subtitle: `최속 클리어 ${FASTEST_CLEAR_MIN}분 · 하드캡 ${minutes(SESSION_CAP_MS)}분`,
-    footerHtml: footer(sel),
-  });
-  const html = `${STYLE}${panelHtml}<div class="lb-toasts" id="lb-toasts"></div>`;
+  const html = `${STYLE}
+    <div class="lb-wrap">${panelHtml}</div>
+    ${bottomBar(data)}
+    <div class="lb-toasts" id="lb-toasts"></div>`;
 
   const node = overlay.open(html);
   if (!node) return;
 
   // overlay.open 은 같은 노드의 innerHTML 만 갈아끼운다.
-  // onClick 은 모듈 최상위 함수라 같은 참조로 다시 등록해도 중복되지 않는다.
+  // 핸들러는 모듈 최상위 함수라 같은 참조로 다시 등록해도 중복되지 않는다.
   node.addEventListener('click', onClick);
+  node.addEventListener('keydown', onKeyDown);
 
   const refocus = focusId ? node.querySelector<HTMLElement>(`#${CSS.escape(focusId)}`) : null;
   (refocus ?? node.querySelector<HTMLElement>('#lb-enter'))?.focus();
 }
 
+/** div[role=button] 은 Enter/Space 를 스스로 처리하지 않는다. 여기서 채워 넣는다 */
+function onKeyDown(ev: KeyboardEvent): void {
+  if (ev.key !== 'Enter' && ev.key !== ' ') return;
+  const target = ev.target instanceof Element ? ev.target.closest('[data-act]') : null;
+  if (!(target instanceof HTMLElement) || target.tagName === 'BUTTON') return;
+  ev.preventDefault();
+  dispatch(target);
+}
+
 function onClick(ev: Event): void {
-  if (!runtime) return;
   const target = ev.target instanceof Element ? ev.target.closest('[data-act]') : null;
   if (!(target instanceof HTMLElement)) return;
+  dispatch(target);
+}
+
+function dispatch(target: HTMLElement): void {
+  if (!runtime) return;
+  if (target.getAttribute('aria-disabled') === 'true') {
+    lobbyToast('아직 열리지 않았습니다.');
+    return;
+  }
 
   switch (target.dataset.act) {
     case 'ep': {
-      const id = Number(target.dataset.ep);
+      const id = Number(target.dataset.key);
       if (!Number.isFinite(id)) return;
       runtime.sel = normalize({ ...runtime.sel, episodeId: id }, runtime.data);
+      runtime.step = 'difficulty';
       render();
       return;
     }
     case 'diff': {
-      const d = target.dataset.diff;
+      const d = target.dataset.key;
       if (!isDifficulty(d)) return;
       runtime.sel = normalize({ ...runtime.sel, difficulty: d }, runtime.data);
       render();
       return;
     }
+    case 'to-diff':
+      runtime.step = 'difficulty';
+      render();
+      return;
+    case 'back':
+      runtime.step = 'episode';
+      render();
+      return;
     case 'enter':
       runtime.handlers.onEnter({ ...runtime.sel });
       return;
@@ -499,11 +490,11 @@ export function openLobby(
     },
     data,
   );
-  runtime = { data, handlers, sel };
+  runtime = { data, handlers, sel, step: 'episode' };
   render();
 }
 
-/** 서버 프로필이 늦게 도착했을 때 화면만 갈아끼운다 (선택 상태는 유지) */
+/** 서버 프로필이 늦게 도착했을 때 화면만 갈아끼운다 (선택·단계는 유지) */
 export function updateLobby(data: LobbyData): void {
   if (!runtime) return;
   runtime.data = data;
@@ -517,7 +508,9 @@ export function closeLobby(): void {
     toastTimer = null;
   }
   runtime = null;
-  document.getElementById('ui-overlay')?.removeEventListener('click', onClick);
+  const node = document.getElementById('ui-overlay');
+  node?.removeEventListener('click', onClick);
+  node?.removeEventListener('keydown', onKeyDown);
   overlay.close();
 }
 

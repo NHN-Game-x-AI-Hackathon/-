@@ -40,7 +40,10 @@ test.describe('A. 부팅·인증', () => {
     await login(page, '복귀');
     await page.reload();
     await page.waitForTimeout(4000);
-    const titleVisible = await page.locator('#nick').isVisible().catch(() => false);
+    const titleVisible = await page
+      .locator('#nick')
+      .isVisible()
+      .catch(() => false);
     expect(titleVisible, '자동 복귀 실패 — 타이틀이 다시 떴다').toBe(false);
   });
 
@@ -50,7 +53,10 @@ test.describe('A. 부팅·인증', () => {
     await page.locator('#nick').fill('has#tag');
     await page.locator('#go').click();
     await page.waitForTimeout(2500);
-    const stillOnTitle = await page.locator('#nick').isVisible().catch(() => false);
+    const stillOnTitle = await page
+      .locator('#nick')
+      .isVisible()
+      .catch(() => false);
     expect(stillOnTitle, '# 가 든 닉이 통과됐다').toBe(true);
   });
 });

@@ -102,7 +102,16 @@ export interface ForgeScreenOpts {
 
 // ── 내부 상태 ──────────────────────────────────
 
-type Phase = 'compose' | 'forging' | 'result';
+/**
+ * 4단계. 한 화면에 다 넣으면 패널 5·버튼 7이 되어 아무도 못 읽는다(체크리스트 G4).
+ * 기능은 하나도 빼지 않고 자리만 옮긴다.
+ *
+ *   materials 재료 넣기  3×3 + 인벤 목록
+ *   confirm   확인       재료 요약 + 주문서 2칸 + 확률 + [벼리기]
+ *   forging   연출       전체화면. 다른 UI 없음
+ *   result    결과       만들어진 물건 하나 + 각인
+ */
+type Phase = 'materials' | 'confirm' | 'forging' | 'result';
 
 interface ScrollKind {
   key: 'mutate' | 'protect';
@@ -149,7 +158,7 @@ const st: State = {
   mutate: null,
   protect: false,
   forgeCount: ONBOARDING_FORGE_COUNT,
-  phase: 'compose',
+  phase: 'materials',
   query: '',
   result: null,
   demo: null,
@@ -213,7 +222,7 @@ function wait(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
 }
 
-// ── 조합(compose) 화면 ─────────────────────────
+// ── 1단계: 재료 넣기 / 2단계: 확인 ──────────────
 
 function scrollSlotHtml(kind: ScrollKind): string {
   const filled = kind.key === 'mutate' ? st.mutate !== null : st.protect;
@@ -240,14 +249,16 @@ function scrollSlotHtml(kind: ScrollKind): string {
   const style = filled ? '--rail:var(--brass)' : '';
   const cls = filled ? 'cell cell--forge' : 'cell cell--forge cell--empty';
 
+  // ⚠ <button> 이 아니라 <div role="button"> 이다. 주문서 칸은 아이템 칸과 같은 물건이고
+  //   (itemCell 도 div 다), 화면당 "주요 버튼 ≤3" 예산을 슬롯이 잡아먹으면 안 된다.
   return `<div class="u-col" style="align-items:center;gap:var(--s-1)">
-    <button type="button" class="${cls}" style="${style}"
+    <div class="${cls}" style="${style}" role="button" tabindex="0"
       data-act="scroll" data-kind="${kind.key}"
       aria-label="${escapeHtml(`${kind.labelKo} 주문서 슬롯`)}">
       <span class="cell__tier" aria-hidden="true">✦</span>
       ${filled ? `<span class="cell__name">${escapeHtml(name)}</span>` : ''}
       ${cost !== null ? `<span class="cell__count">${cost}</span>` : ''}
-    </button>
+    </div>
     <span class="u-caps">${escapeHtml(kind.labelKo)}</span>
   </div>`;
 }
@@ -303,59 +314,90 @@ function pickerHtml(): string {
   );
 }
 
+/**
+ * 데모 강제 결과. 버튼 5개짜리 줄이었는데 <select> 한 줄로 접었다 —
+ * 기능은 그대로지만 2단계의 버튼 예산(≤3)을 건드리지 않는다.
+ */
 function demoBarHtml(): string {
   if (!st.demoBar) return '';
   const opts: { key: DemoOutcome | 'server'; label: string }[] = [
-    { key: 'server', label: '서버' },
+    { key: 'server', label: '서버에 물어본다' },
     { key: 'success', label: '성공' },
     { key: 'discovery', label: '최초 발견' },
     { key: 'nonsense', label: '불성립' },
     { key: 'destroyed', label: '파괴' },
   ];
-  const buttons = opts
+  const options = opts
     .map((o) => {
       const on = (st.demo ?? 'server') === o.key;
-      return button(on ? `✦ ${o.label}` : o.label, {
-        small: true,
-        data: { act: 'demo', demo: o.key },
-      });
+      return `<option value="${o.key}"${on ? ' selected' : ''}>${escapeHtml(o.label)}</option>`;
     })
     .join('');
   return section(
     '데모 — 다음 벼리기의 결과를 강제한다 (심사 영상 촬영용)',
-    `<div class="u-row u-wrap">${buttons}</div>`,
+    `<label class="field" for="forge-demo">
+      <span class="field__glyph" aria-hidden="true">✦</span>
+      <select class="field__input" id="forge-demo">${options}</select>
+    </label>`,
   );
 }
 
-function composeHtml(): string {
+/** 1단계 — 3×3 그리드와 인벤 목록. 확률도 주문서도 여기 없다 */
+function materialsHtml(): string {
   const items = filledItems();
   const ok = hasBase();
 
   const hint = ok
-    ? hintLine(
-        st.forgeCount < ONBOARDING_FORGE_COUNT
-          ? `첫 ${ONBOARDING_FORGE_COUNT}회 조합은 신규 발견이 확정됩니다`
-          : '벼릴 준비가 되었습니다',
-        'ok',
-      )
+    ? hintLine('베이스가 들어갔습니다 — [다음]으로', 'ok')
     : hintLine('무기 또는 방어구 1개 필수', 'warn');
 
   const body = `
-    <div class="u-row" style="align-items:flex-start;justify-content:center;gap:var(--s-5)">
-      <div id="forge-slots">${forgeGrid(st.slots, { viewerNick: st.nick })}</div>
-      <div class="u-col" style="gap:var(--s-2)">
-        <span class="u-caps">주문서</span>
-        <div class="u-row" style="gap:var(--slot-gap);align-items:flex-start">
-          ${SCROLL_KINDS.map(scrollSlotHtml).join('')}
-        </div>
-        <p class="u-fs-2 u-ink-3" style="max-width:160px;word-break:keep-all">
-          종류별 1개. 실패해도 소모됩니다.
-        </p>
-      </div>
-    </div>
-
-    ${section('', `${hint}<div style="margin-top:var(--s-2)">${probabilityHtml()}</div>`)}
+    <div id="forge-slots">${forgeGrid(st.slots, { viewerNick: st.nick })}</div>
+    <div style="margin-top:var(--s-3)">${hint}</div>
     ${pickerHtml()}
+  `;
+
+  const foot = `${button('다음 →', {
+    variant: 'primary',
+    wide: true,
+    id: 'forge-next',
+    disabled: !ok,
+    data: { act: 'next' },
+  })}
+  ${button('비우기', { small: true, data: { act: 'clear' } })}
+  <span class="u-right">${button('닫기', { data: { act: 'close' } })}</span>`;
+
+  return panel('대장간', body, {
+    subtitle: `1 / 4 · 재료 넣기 — ${items.length} / ${FORGE_SLOTS} 칸`,
+    footerHtml: foot,
+  });
+}
+
+/** 2단계 — 넣은 것을 요약해서 보여주고, 주문서와 확률만 다룬다 */
+function confirmHtml(): string {
+  const items = filledItems();
+  const ok = hasBase();
+
+  const summary = items.length
+    ? `<div class="u-row u-wrap">${items
+        .map((v) => chip(`${v.archetype.name} · ${kindKo(v.archetype)}`))
+        .join('')}</div>`
+    : emptyState('재료가 비었습니다', { hint: '[뒤로] 에서 다시 넣으세요' });
+
+  const hint =
+    st.forgeCount < ONBOARDING_FORGE_COUNT
+      ? hintLine(`첫 ${ONBOARDING_FORGE_COUNT}회 조합은 신규 발견이 확정됩니다`, 'ok')
+      : hintLine('되돌릴 수 없습니다. 재료는 소모됩니다', 'plain');
+
+  const body = `
+    ${section(`재료 ${items.length}개`, summary)}
+    ${section(
+      '주문서 — 종류별 1개. 실패해도 소모됩니다',
+      `<div class="u-row" style="gap:var(--slot-gap);align-items:flex-start">
+        ${SCROLL_KINDS.map(scrollSlotHtml).join('')}
+      </div>`,
+    )}
+    ${section('확률', `${probabilityHtml()}<div style="margin-top:var(--s-2)">${hint}</div>`)}
     ${demoBarHtml()}
   `;
 
@@ -366,17 +408,15 @@ function composeHtml(): string {
     disabled: !ok,
     data: { act: 'forge' },
   })}
-  ${button('비우기', { small: true, data: { act: 'clear' } })}
+  ${button('← 뒤로', { small: true, data: { act: 'back' } })}
   <span class="u-right">${button('닫기', { data: { act: 'close' } })}</span>`;
 
-  return panel('대장간', body, {
-    subtitle: `${items.length} / ${FORGE_SLOTS} 칸`,
-    footerHtml: foot,
-  });
+  return panel('대장간', body, { subtitle: '2 / 4 · 확인', footerHtml: foot });
 }
 
-// ── 연출(forging) 화면 — 막1/막2를 한 번에 마운트하고 토글한다 ──
+// ── 3단계: 연출 — 막1/막2를 한 번에 마운트하고 토글한다 ──
 // 재렌더로 갈아끼우면 .cell--heating 의 가열 애니메이션이 처음부터 다시 돈다.
+// 버튼을 하나도 두지 않는다. 여기서 누를 수 있는 것이 없다는 게 이 단계의 내용이다.
 
 function forgingHtml(): string {
   const names = filledItems()
@@ -411,13 +451,13 @@ function forgingHtml(): string {
   `;
 
   return panel('대장간', body, {
-    subtitle: '벼리는 중',
-    footerHtml: `${button('벼리는 중…', { variant: 'primary', wide: true, disabled: true })}
-      <span class="u-right u-fs-2 u-ink-3">지금 되돌릴 수 없습니다</span>`,
+    subtitle: '3 / 4 · 벼리는 중',
+    full: true,
+    footerHtml: `<span class="u-fs-2 u-ink-3">화로가 이름을 읽는 중 — 지금 되돌릴 수 없습니다</span>`,
   });
 }
 
-// ── 결과(result) 화면 — §8.3 3분기 ─────────────
+// ── 4단계: 결과 — §8.3 3분기 ───────────────────
 
 function lossRow(key: string, value: string, tone: 'ok' | 'gone' | 'danger'): string {
   const cls = tone === 'ok' ? 'u-ok' : tone === 'danger' ? 'u-danger' : 'u-ink-3';
@@ -493,7 +533,7 @@ function successHtml(res: ForgeResponse): string {
   `;
 
   return panel('벼림 완료', body, {
-    subtitle: res.isFirstDiscovery ? '최초 제작' : '성공',
+    subtitle: `4 / 4 · ${res.isFirstDiscovery ? '최초 제작' : '성공'}`,
     footerHtml: resultFootHtml(),
   });
 }
@@ -510,7 +550,7 @@ function nonsenseHtml(res: ForgeResponse): string {
     </div>
     ${lossTableHtml('nonsense')}
   `;
-  return panel('벼림 실패', body, { subtitle: '불성립', footerHtml: resultFootHtml() });
+  return panel('벼림 실패', body, { subtitle: '4 / 4 · 불성립', footerHtml: resultFootHtml() });
 }
 
 function destroyedHtml(res: ForgeResponse): string {
@@ -538,17 +578,18 @@ function destroyedHtml(res: ForgeResponse): string {
     </div>
     ${lossTableHtml('destroyed')}
   `;
-  return panel('벼림 실패', body, { subtitle: '파괴', footerHtml: resultFootHtml() });
+  return panel('벼림 실패', body, { subtitle: '4 / 4 · 파괴', footerHtml: resultFootHtml() });
 }
 
+/** 결과 화면의 결정은 하나다 — 여기서 그만두거나(보관), 한 번 더 넣거나(계속) */
 function resultFootHtml(): string {
-  return `${button('다시 벼리기', { variant: 'primary', wide: true, data: { act: 'again' } })}
-    <span class="u-right">${button('닫기', { data: { act: 'close' } })}</span>`;
+  return `${button('보관하고 나가기', { variant: 'primary', wide: true, data: { act: 'close' } })}
+    <span class="u-right">${button('계속 벼리기', { data: { act: 'again' } })}</span>`;
 }
 
 function resultHtml(): string {
   const res = st.result;
-  if (!res) return composeHtml();
+  if (!res) return materialsHtml();
   if (res.outcome === 'success') return successHtml(res);
   if (res.outcome === 'destroyed') return destroyedHtml(res);
   return nonsenseHtml(res);
@@ -556,12 +597,18 @@ function resultHtml(): string {
 
 // ── 렌더 ──────────────────────────────────────
 
+function stepHtml(): string {
+  if (st.phase === 'materials') return materialsHtml();
+  if (st.phase === 'confirm') return confirmHtml();
+  if (st.phase === 'forging') return forgingHtml();
+  return resultHtml();
+}
+
 function render(): void {
   if (!root) return;
-  root.innerHTML =
-    st.phase === 'compose' ? composeHtml() : st.phase === 'forging' ? forgingHtml() : resultHtml();
+  root.innerHTML = stepHtml();
   st.tick = false;
-  if (st.phase === 'compose') {
+  if (st.phase === 'materials') {
     enableDragPick();
     enableDropSlots();
   }
@@ -860,7 +907,7 @@ function runSim(curve: number[], durationMs: number, seq: number): Promise<void>
 }
 
 async function doForge(): Promise<void> {
-  if (!hasBase() || st.phase !== 'compose') return;
+  if (!hasBase() || st.phase !== 'confirm') return;
 
   const seq = st.seq;
   st.phase = 'forging';
@@ -886,7 +933,7 @@ async function doForge(): Promise<void> {
     res = r;
   } catch (err) {
     if (seq !== st.seq) return;
-    st.phase = 'compose';
+    st.phase = 'confirm';
     render();
     showToast(
       err instanceof ApiError ? err.messageKo : '서버와 통신하지 못했습니다. 다시 시도해 주세요.',
@@ -931,7 +978,7 @@ function onClick(ev: Event): void {
   }
 
   const slotCell = target.closest<HTMLElement>('#forge-slots [data-slot]');
-  if (slotCell && st.phase === 'compose') {
+  if (slotCell && st.phase === 'materials') {
     const i = Number(slotCell.dataset.slot);
     if (Number.isInteger(i) && st.slots[i]) {
       st.slots[i] = null;
@@ -952,6 +999,16 @@ function onClick(ev: Event): void {
   if (!act) return;
 
   switch (act.dataset.act) {
+    case 'next':
+      if (!hasBase()) return;
+      st.phase = 'confirm';
+      st.tick = true;
+      render();
+      break;
+    case 'back':
+      st.phase = 'materials';
+      render();
+      break;
     case 'forge':
       void doForge();
       break;
@@ -964,16 +1021,10 @@ function onClick(ev: Event): void {
       break;
     case 'again':
       st.result = null;
-      st.phase = 'compose';
+      st.phase = 'materials';
       st.query = '';
       render();
       break;
-    case 'demo': {
-      const key = act.dataset.demo;
-      st.demo = key === 'server' || key === undefined ? null : (key as DemoOutcome);
-      render();
-      break;
-    }
     case 'close':
       closeForge();
       break;
@@ -983,8 +1034,15 @@ function onClick(ev: Event): void {
 }
 
 function onInput(ev: Event): void {
-  const el = ev.target as HTMLInputElement | null;
-  if (!el || el.id !== 'forge-search') return;
+  const el = ev.target as HTMLInputElement | HTMLSelectElement | null;
+  if (!el) return;
+
+  if (el.id === 'forge-demo') {
+    // 다시 그리지 않는다 — select 가 이미 고른 값을 보여주고 있다
+    st.demo = el.value === 'server' ? null : (el.value as DemoOutcome);
+    return;
+  }
+  if (el.id !== 'forge-search') return;
   st.query = el.value;
   // 검색창은 다시 그리지 않는다 — 포커스와 커서 위치가 날아간다
   const grid = root?.querySelector('#forge-picker');
@@ -1027,8 +1085,17 @@ export function isForgeOpen(): boolean {
  * 대장간이 이미 열려 있으면 상태를 버리지 않고 빈 칸에 꽂는다.
  * 닫혀 있으면 false — 호출부가 openForge({ slots: [item] }) 로 새로 열면 된다.
  */
+/**
+ * 대장간이 소모·추가를 끝낸 뒤의 인벤토리.
+ * 인게임(StageScene)은 닫힐 때 이걸로 런 인벤토리를 맞춘다 — 그러지 않으면
+ * 방금 녹여 없앤 재료가 다음에 다시 목록에 나타난다.
+ */
+export function forgeInventory(): ItemView[] {
+  return st.inv.slice();
+}
+
 export function pushToForge(item: ItemView): boolean {
-  if (!isForgeOpen() || st.phase !== 'compose') return false;
+  if (!isForgeOpen() || st.phase !== 'materials') return false;
   const i = st.slots.findIndex((s) => s === null);
   if (i < 0) {
     showToast(`대장간이 가득 찼습니다 (${FORGE_SLOTS}칸)`);
@@ -1052,7 +1119,7 @@ export function openForge(opts: ForgeScreenOpts = {}): void {
   st.mutate = null;
   st.protect = false;
   st.forgeCount = opts.forgeCount ?? ONBOARDING_FORGE_COUNT;
-  st.phase = 'compose';
+  st.phase = 'materials';
   st.query = '';
   st.result = null;
   st.demo = opts.demo ?? null;
@@ -1088,7 +1155,12 @@ export function closeForge(): void {
     bound = false;
   }
   root = null;
-  st.phase = 'compose';
+  st.phase = 'materials';
   overlay.close();
-  st.onClose?.();
+  // ⚠ 콜백은 한 번 쓰고 버린다. 모듈 싱글턴이라 남겨두면 다음 closeForge() 가
+  //   이미 사라진 화면(예: 종료된 씬)의 onClose 를 다시 부른다.
+  const done = st.onClose;
+  st.onClose = undefined;
+  st.onForged = undefined;
+  done?.();
 }

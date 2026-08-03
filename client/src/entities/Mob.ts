@@ -652,20 +652,8 @@ export class Mob extends Phaser.Physics.Arcade.Sprite {
           if (this.phase >= 2) {
             // 장판 — 슬램 자리가 계속 위험해져서 플레이어가 자리를 옮기게 된다
             const dmg = Math.max(1, Math.round(this.atk * 0.4));
-            this.world.addHazard(
-              this.x - 130,
-              this.y,
-              BOSS_HAZARD_RADIUS,
-              dmg,
-              BOSS_HAZARD_MS,
-            );
-            this.world.addHazard(
-              this.x + 130,
-              this.y,
-              BOSS_HAZARD_RADIUS,
-              dmg,
-              BOSS_HAZARD_MS,
-            );
+            this.world.addHazard(this.x - 130, this.y, BOSS_HAZARD_RADIUS, dmg, BOSS_HAZARD_MS);
+            this.world.addHazard(this.x + 130, this.y, BOSS_HAZARD_RADIUS, dmg, BOSS_HAZARD_MS);
           }
           this.mode = 'recover';
           this.stateUntil = time + BOSS_RECOVER_MS;
@@ -809,11 +797,7 @@ export class Mob extends Phaser.Physics.Arcade.Sprite {
         g.fillStyle(C_NEUTRAL, 0.9);
         for (let i = 0; i < 3; i++) {
           const a = time * 0.006 + (i * Math.PI * 2) / 3;
-          g.fillCircle(
-            this.x + Math.cos(a) * 14,
-            this.y - this.spec.radius - 12,
-            2.5,
-          );
+          g.fillCircle(this.x + Math.cos(a) * 14, this.y - this.spec.radius - 12, 2.5);
         }
         break;
       }

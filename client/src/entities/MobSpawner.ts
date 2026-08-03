@@ -304,11 +304,7 @@ export class MobSpawner implements MobWorld {
     mob.destroy();
   }
 
-  private contactCheck(
-    mob: Mob,
-    player: Phaser.Physics.Arcade.Sprite,
-    time: number,
-  ): void {
+  private contactCheck(mob: Mob, player: Phaser.Physics.Arcade.Sprite, time: number): void {
     if (mob.harmlessNow) return;
     const d = Phaser.Math.Distance.Between(mob.x, mob.y, player.x, player.y);
     if (d <= mob.spec.radius + PLAYER_HIT_RADIUS) {

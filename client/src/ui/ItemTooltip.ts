@@ -3,7 +3,7 @@
  *
  * components.itemTooltip() 이 §7.4 목업의 "몸통"(이름·등급·스탯·옵션·각인·계보)을
  * 이미 그린다. 이 파일이 더하는 것은 두 가지뿐이다.
- *   ① 액션 행 — [착용] [대장간에 넣기] [분해]. 아이템 종류·착용 여부에 따라 달라진다
+ *   ① 액션 — 결정 1개(착용/해제)만 버튼으로 두고 나머지는 접는다
  *   ② 떠 있는 툴팁 — 40칸 그리드를 훑을 때 클릭 없이 읽히게 한다
  *
  * ⚠ 여기서 나가는 문자열도 innerHTML 로 들어간다. 직접 만드는 문장은 전부 escapeHtml.
@@ -14,6 +14,10 @@ import { type ItemView, button, emptyState, itemTooltip } from './components';
 
 // ============================================================================
 // 1. 액션
+//
+// 하드룰: 한 화면 버튼 ≤3 · 결정 1개.
+// 아이템을 골랐을 때 사람이 내리는 결정은 "입을까 말까" 하나다.
+// [대장간에 넣기]·[분해]는 그 결정을 흐리므로 접어 둔다 (칸 두 번 = 대장간은 그대로).
 // ============================================================================
 
 export type ItemAction = 'equip' | 'unequip' | 'forge' | 'dismantle';
@@ -25,19 +29,20 @@ const ACTION_LABEL: Record<ItemAction, string> = {
   dismantle: '분해',
 };
 
-/**
- * 주 버튼은 화면당 1개다. 인벤토리의 주 버튼은 [대장간에 넣기] —
- * 이 게임에서 아이템을 들여다보는 이유가 그것이기 때문이다.
- */
 function actionVariant(action: ItemAction): 'primary' | 'danger' | 'ghost' {
-  if (action === 'forge') return 'primary';
+  if (action === 'equip') return 'primary';
   if (action === 'dismantle') return 'danger';
   return 'ghost';
 }
 
-export function actionsFor(item: ItemView, equipped: boolean): ItemAction[] {
-  if (item.archetype.kind === 'material') return ['forge', 'dismantle'];
-  return [equipped ? 'unequip' : 'equip', 'forge', 'dismantle'];
+/** 재료는 입을 수 없다 → 결정 없음 */
+export function primaryAction(item: ItemView, equipped: boolean): ItemAction | null {
+  if (item.archetype.kind === 'material') return null;
+  return equipped ? 'unequip' : 'equip';
+}
+
+export function secondaryActions(): ItemAction[] {
+  return ['forge', 'dismantle'];
 }
 
 export function actionRow(item: ItemView, actions: ItemAction[]): string {
@@ -50,6 +55,14 @@ export function actionRow(item: ItemView, actions: ItemAction[]): string {
       }),
     )
     .join('');
+}
+
+/** 접힌 몸통은 **비워서** 내보낸다. 닫힌 채로도 DOM 에 남으면 화면 밀도가 그대로다 */
+export function moreFold(item: ItemView, label = '그 밖에'): string {
+  return `<details class="more" data-more="${escapeHtml(item.instance.uid)}">
+    <summary class="fold__sum">${escapeHtml(label)}</summary>
+    <div class="more__body"></div>
+  </details>`;
 }
 
 // ============================================================================
@@ -74,14 +87,13 @@ export interface ItemDetailOpts {
  */
 export function renderItemDetail(item: ItemView | null, opts: ItemDetailOpts = {}): string {
   if (!item) {
-    return emptyState('칸을 고르면 여기에 이름과 각인이 보입니다', {
-      hint: '칸을 두 번 누르면 곧장 대장간으로 보냅니다',
-    });
+    return emptyState('칸을 고르면 이름과 각인이 보입니다');
   }
 
+  const primary = primaryAction(item, opts.equipped ?? false);
   const actionsHtml = opts.readOnly
     ? undefined
-    : actionRow(item, actionsFor(item, opts.equipped ?? false));
+    : `${primary ? actionRow(item, [primary]) : ''}${moreFold(item)}`;
 
   const body = itemTooltip(item, {
     viewerNick: opts.viewerNick,
