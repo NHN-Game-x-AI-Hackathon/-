@@ -215,17 +215,26 @@ test.describe('E9. 착용이 전투에 반영된다 ★', () => {
 
     await page.waitForTimeout(600);
     const after = await combatState(page);
-    console.log(`before atk=${before.atk} def=${before.def} 슬롯=${before.equipped.join(',')}`);
-    console.log(`after  atk=${after?.atk} def=${after?.def} 슬롯=${after?.equipped.join(',')}`);
+    const fmt = (s: typeof before) =>
+      `atk=${s.atk} def=${s.def} hpMax=${s.hpMax} 슬롯=${s.equipped.join(',') || '없음'}`;
+    console.log(`before ${fmt(before)}`);
+    console.log(`after  ${after ? fmt(after) : 'null'}`);
 
-    const changed =
-      after !== null &&
-      (after.atk !== before.atk ||
-        after.def !== before.def ||
-        after.equipped.length !== before.equipped.length);
+    expect(after, '착용 변경 후 씬 상태를 못 읽었다').not.toBeNull();
+    if (after === null) return;
+
+    // 슬롯 목록만 보면 applyGear 가 스탯 재계산을 빼먹어도 통과한다.
+    // 반드시 **수치**가 움직였는지로 판정한다 — 그게 "전투에 반영됐다"의 뜻이다
+    expect(after.equipped.length, `${acted} 했는데 착용 슬롯이 그대로다`).not.toBe(
+      before.equipped.length,
+    );
+
+    const statMoved =
+      after.atk !== before.atk || after.def !== before.def || after.hpMax !== before.hpMax;
+    const slotMsg = `${before.equipped.join(',') || '없음'} → ${after.equipped.join(',') || '없음'}`;
     expect(
-      changed,
-      `인벤에서 ${acted} 했는데 전투 스탯이 그대로다 — 착용이 전투에 반영되지 않음`,
+      statMoved,
+      `착용 슬롯은 ${slotMsg} 로 바뀌었는데 atk/def/hpMax 가 하나도 안 움직였다 — 스탯 재계산이 빠졌다`,
     ).toBe(true);
   });
 });

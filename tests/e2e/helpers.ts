@@ -238,6 +238,8 @@ export async function shotDiff(page: Page, waitMs: number): Promise<number> {
 export interface CombatState {
   atk: number;
   def: number;
+  /** HP만 올려주는 방어구가 있어서 atk/def 만 보면 변화를 놓친다 */
+  hpMax: number;
   weaponClass: string;
   /** 착용 중인 슬롯 이름들 */
   equipped: string[];
@@ -258,6 +260,7 @@ function stageProbe(): CombatState | null {
   return {
     atk: Math.round(stats?.atk ?? -1),
     def: Math.round(stats?.def ?? -1),
+    hpMax: Math.round(typeof s.hpMax === 'number' ? s.hpMax : -1),
     weaponClass: String(s.weaponClass ?? '?'),
     equipped: Object.keys(gear).filter((k) => gear[k] !== null && gear[k] !== undefined),
     collected: Array.isArray(s.collected) ? s.collected.length : -1,

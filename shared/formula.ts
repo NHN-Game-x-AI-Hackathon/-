@@ -15,6 +15,14 @@ import type { Effect, Option, Stats, Tier } from './types';
 
 const round2 = (n: number): number => Math.round(n * 100) / 100;
 
+/**
+ * 상한을 거는 자리에서만 쓴다.
+ * 반올림은 위로 튈 수 있어서, 예산에 맞춰 축소한 직후 반올림하면 총합이 상한을
+ * 도로 넘는다(common 기준 115.00 → 115.05). 상한은 넘지 않는 것이 전부이므로
+ * 여기서는 항상 내림한다. 음수(move 페널티)도 내림이 안전한 방향이다.
+ */
+const floor2 = (n: number): number => Math.floor(n * 100) / 100;
+
 // ── 파워 예산 ──────────────────────────────────
 
 /** 스탯 묶음이 소비한 포인트 총량 */
@@ -42,13 +50,13 @@ export function clampToBudget(s: Stats, tier: Tier): Stats {
 
   const k = budget / used;
   return {
-    atk: round2(s.atk * k),
-    hp: round2(s.hp * k),
-    def: round2(s.def * k),
-    crit: round2(s.crit * k),
-    critDmg: round2(s.critDmg * k),
-    atkSpd: round2(s.atkSpd * k),
-    move: round2(s.move * k),
+    atk: floor2(s.atk * k),
+    hp: floor2(s.hp * k),
+    def: floor2(s.def * k),
+    crit: floor2(s.crit * k),
+    critDmg: floor2(s.critDmg * k),
+    atkSpd: floor2(s.atkSpd * k),
+    move: floor2(s.move * k),
   };
 }
 
