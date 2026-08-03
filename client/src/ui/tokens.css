@@ -675,6 +675,31 @@ textarea {
   opacity: 0.32;
 }
 
+/* 착용 중이라 대장간에 못 넣는 칸.
+   흐리게만 두면 "왜 안 되지"가 되므로 착(着) 글리프를 함께 박는다 —
+   흐림은 상태고, 글리프가 이유다. dim 의 투명도를 뚫고 읽혀야 하므로 밖에서 그린다.
+   ⚠ ::after 는 각인 노치(.cell--sigil)가 쓴다. 절대 겹치지 말 것 — 이 게임에서
+     가장 중요한 시각 신호를 잠금 표시가 덮어 버린다. */
+.cell[data-locked] {
+  opacity: 1;
+  border-color: var(--brass-dim);
+  cursor: not-allowed;
+}
+.cell[data-locked] > * {
+  opacity: 0.32;
+}
+.cell[data-locked]::before {
+  content: "着";
+  position: absolute;
+  top: 2px;
+  right: 3px;
+  z-index: 1;
+  font-size: var(--fs-1);
+  font-weight: 700;
+  line-height: 1;
+  color: var(--brass);
+}
+
 .cell--empty {
   background: var(--pit);
   border: 1px dashed var(--line);
@@ -868,6 +893,29 @@ textarea {
   font-size: var(--fs-4);
   font-weight: 600;
   color: var(--ink);
+}
+
+/* ── 착용 비교: "지금 낀 것보다 나은가" 한 눈에 ──
+   색만으로 말하지 않는다. 부호(+ / −)가 먼저고 색은 거들 뿐이다. */
+.delta {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  padding: var(--s-3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-2);
+  background: var(--pit);
+}
+.delta__head {
+  font-size: var(--fs-2);
+  letter-spacing: var(--ls-label);
+  color: var(--ink-3);
+}
+.stats__val.is-up {
+  color: var(--ok);
+}
+.stats__val.is-down {
+  color: var(--danger-hi);
 }
 
 /* ── 옵션 한 줄 ── */

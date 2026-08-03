@@ -30,6 +30,7 @@ import {
   PLAYER_BASE,
   SESSION_CAP_MS,
   STARTER_WEAPON_ATK,
+  STARTER_WEAPON_ID,
   TIERS,
   TIER_COLOR,
   stageScale,
@@ -59,7 +60,7 @@ import { onEquipmentChange, setGear } from '../state/equipment';
 import { hud } from '../ui/Hud';
 import { overlay } from '../ui/Overlay';
 import type { ItemView } from '../ui/components';
-import { MOCK_ITEMS } from '../ui/mockData';
+import { MOCK_ARCHETYPES, MOCK_ITEMS } from '../ui/mockData';
 import { closeForge, forgeInventory, isForgeOpen, openForge } from '../ui/screens/Forge';
 import { closeInventory, openInventory } from '../ui/screens/Inventory';
 
@@ -418,6 +419,8 @@ export class StageScene extends Phaser.Scene {
     this.drops = this.physics.add.group({ bounceY: 0.35, dragX: 260 });
     this.physics.add.collider(this.drops, ground);
 
+    // 빈손으로 시작하면 인벤도 대장간도 할 게 없다 (GDD 시작 상태)
+    this.grantStarterGear();
     // 지난 판의 uid 가 저장소에 남아 있을 수 있다. 스테이지에 들어설 때는 씬이 정답이다
     this.storeGear();
 
@@ -745,7 +748,11 @@ export class StageScene extends Phaser.Scene {
   private recomputeStats(): void {
     let s: Stats = { ...PLAYER_BASE };
     const w = this.gear.weapon;
-    s = addStats(s, w ? w.instance.stats : { ...ZERO_STATS, atk: STARTER_WEAPON_ATK });
+    // 기본검이 실제 아이템이 된 뒤로 "맨손 보정"은 지웠다.
+    // 보정을 남겨 두면 맨손과 기본검의 성능이 정확히 같아져서, 검을 벗어도
+    // 아무 일이 없고 첫 무기를 주웠을 때의 감흥도 사라진다.
+    // 맨몸이어도 기본 ATK 10 이라 GDD §8.3 "맨몸 생존 가능"은 그대로 성립한다.
+    if (w) s = addStats(s, w.instance.stats);
     for (const slot of ARMOR_SLOTS) {
       const g = this.gear[slot];
       if (g) s = addStats(s, g.instance.stats);
@@ -757,6 +764,34 @@ export class StageScene extends Phaser.Scene {
     if (this.hpMax > prevMax) this.hp += this.hpMax - prevMax;
     this.hp = Phaser.Math.Clamp(this.hp, 0, this.hpMax);
     hud.setHp(this.hp, this.hpMax);
+  }
+
+  /**
+   * GDD 시작 상태 — "아바타, 기본검 착용".
+   *
+   * 지금까지 기본검은 STARTER_WEAPON_ATK 라는 **숫자로만** 존재했다. 그래서
+   *   · 인벤을 열면 텅 비어 있어 이 화면이 뭘 하는 곳인지 안 읽히고
+   *   · 대장간에 넣을 베이스가 없어 첫 조합을 시도조차 못 한다.
+   * 실제 물건으로 쥐여 준다. 능력치는 그대로다(맨손 보정과 같은 값이라 밸런스 변화 없음).
+   */
+  private grantStarterGear(): void {
+    if (this.gear.weapon !== null || this.collected.length > 0) return;
+    const arc = MOCK_ARCHETYPES.find((a) => a.id === STARTER_WEAPON_ID);
+    if (!arc) return;
+
+    const item: ItemView = {
+      archetype: arc,
+      instance: {
+        uid: 'starter-blade',
+        archetypeId: arc.id,
+        tier: arc.baseTier,
+        stats: { ...ZERO_STATS, atk: STARTER_WEAPON_ATK },
+        rolledSeed: 'starter',
+      },
+    };
+    this.collected.push(item);
+    this.gear.weapon = item;
+    this.weaponClass = arc.weaponClass ?? 'sword';
   }
 
   // ── 착용 동기화 (체크리스트 E9) ────────────────

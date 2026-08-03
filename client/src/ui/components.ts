@@ -385,6 +385,36 @@ export function statList(stats: Stats): string {
   return `<div class="stats">${rows.join('')}</div>`;
 }
 
+/**
+ * ★ 지금 낀 것 대비 얼마나 좋아지는가.
+ *
+ * 이게 없으면 플레이어는 두 아이템을 번갈아 눌러 가며 암산해야 한다.
+ * 40칸을 그렇게 훑을 사람은 없고, 결국 아무거나 입거나 아무것도 안 입는다.
+ * "입을까 말까"가 이 화면의 유일한 결정이므로, 그 결정에 필요한 숫자를 여기서 준다.
+ *
+ * 변화가 없는 스탯은 지운다 — 0은 정보가 아니라 잡음이다.
+ */
+export function statDelta(next: Stats, current: Stats | null): string {
+  const rows = STAT_KEYS.map((k) => {
+    const d = Math.round((next[k] - (current?.[k] ?? 0)) * 10) / 10;
+    if (d === 0) return '';
+    const meta = STAT_META[k];
+    const tone = d > 0 ? 'is-up' : 'is-down';
+    return `<div class="stats__row">
+      <span class="stats__key">${meta.label}</span>
+      <span class="stats__val ${tone}">${d > 0 ? '+' : ''}${d}${meta.suffix}</span>
+    </div>`;
+  }).filter(Boolean);
+
+  const head = current === null ? '빈 칸에 낍니다' : '지금 낀 것 대비';
+  if (rows.length === 0) {
+    return `<div class="delta"><span class="delta__head">${head}</span>
+      <span class="u-fs-3 u-ink-3">성능 차이 없음</span></div>`;
+  }
+  return `<div class="delta"><span class="delta__head">${escapeHtml(head)}</span>
+    <div class="stats">${rows.join('')}</div></div>`;
+}
+
 const TRIGGER_KO: Record<Trigger, string> = {
   on_hit: '적중 시',
   on_crit: '치명타 시',

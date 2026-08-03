@@ -43,6 +43,7 @@ import type {
 } from '@shared/types';
 import { ZERO_STATS } from '@shared/types';
 import { ApiError, api } from '../../net/api';
+import { gearSlotOfUid, isGearEquipped, unequipGear } from '../../state/equipment';
 import { auth } from '../../state/storage';
 import { escapeHtml, overlay } from '../Overlay';
 import {
@@ -292,17 +293,39 @@ function pickerHtml(): string {
     ? st.inv.filter((v) => v.archetype.name.includes(q) || kindKo(v.archetype).includes(q))
     : st.inv;
 
-  const cells = list.map((v) =>
-    itemCell(v, {
-      dimmed: inSlot.has(v.instance.uid),
+  // 베이스(무기·방어구)를 앞으로 끌어올린다. 재료가 훨씬 많이 떨어지므로 섞어 놓으면
+  // "무기 또는 방어구 1개 필수" 를 읽고도 그걸 찾느라 헤맨다.
+  // 착용 중인 것은 어차피 못 넣으므로 맨 뒤로 보낸다.
+  const rank = (v: ItemView): number => {
+    if (isGearEquipped(v.instance.uid)) return 2;
+    return v.archetype.kind === 'material' ? 1 : 0;
+  };
+  const sorted = [...list].sort((a, b) => rank(a) - rank(b));
+
+  const lockedCount = list.filter((v) => isGearEquipped(v.instance.uid)).length;
+
+  const cells = sorted.map((v) => {
+    const locked = isGearEquipped(v.instance.uid);
+    return itemCell(v, {
+      dimmed: locked || inSlot.has(v.instance.uid),
       viewerNick: st.nick,
-      data: { act: 'pick' },
-    }),
-  );
+      // 잠긴 칸도 누를 수는 있게 둔다 — 눌렀을 때 왜 안 되는지 말해 주는 편이
+      // 아무 반응 없는 것보다 낫다
+      data: locked ? { act: 'pick', locked: '1' } : { act: 'pick' },
+    });
+  });
 
   const body = cells.length
     ? itemGrid(cells, { cols: 8 })
     : emptyState('검색 결과가 없습니다', { hint: '이름 일부만 입력해도 됩니다' });
+
+  // 규칙은 부딪히기 전에 말한다. 부딪힌 뒤에만 알려 주면 그건 함정이다
+  const lockedNote =
+    lockedCount > 0
+      ? `<p class="u-fs-3 u-ink-3" style="margin-top:var(--s-2)">
+          착(着) 표시 ${lockedCount}개는 착용 중이라 넣을 수 없습니다 — 인벤토리(I)에서 해제하세요
+        </p>`
+      : '';
 
   return section(
     '인벤토리 — 칸을 누르면 대장간에 들어갑니다',
@@ -310,7 +333,8 @@ function pickerHtml(): string {
       value: st.query,
       countLabel: `${list.length} / ${INVENTORY_SIZE}`,
     })}
-    <div id="forge-picker" style="margin-top:var(--s-3);max-height:186px;overflow:auto">${body}</div>`,
+    <div id="forge-picker" style="margin-top:var(--s-3);max-height:186px;overflow:auto">${body}</div>
+    ${lockedNote}`,
   );
 }
 
@@ -347,15 +371,31 @@ function materialsHtml(): string {
   const items = filledItems();
   const ok = hasBase();
 
+  // 픽업하면 더 센 것이 자동 장착되므로, 무기는 대개 "착용 중" 상태다.
+  // 그 상태에서 "무기 또는 방어구 1개 필수" 만 띄우면 넣을 게 눈앞에 있는데
+  // 왜 안 되는지 알 수 없는 막다른 길이 된다. 이유와 나갈 길을 같이 말한다.
+  const freeBase = st.inv.some(
+    (v) => v.archetype.kind !== 'material' && !isGearEquipped(v.instance.uid),
+  );
   const hint = ok
     ? hintLine('베이스가 들어갔습니다 — [다음]으로', 'ok')
-    : hintLine('무기 또는 방어구 1개 필수', 'warn');
+    : freeBase
+      ? hintLine('무기 또는 방어구 1개 필수', 'warn')
+      : hintLine('넣을 수 있는 무기·방어구가 없습니다 — 인벤토리(I)에서 해제하세요', 'warn');
 
   const body = `
     <div id="forge-slots">${forgeGrid(st.slots, { viewerNick: st.nick })}</div>
     <div style="margin-top:var(--s-3)">${hint}</div>
     ${pickerHtml()}
   `;
+
+  // 넣을 수 있는 베이스가 하나도 없으면 [비우기] 는 아무 일도 하지 않는다(칸이 비었으니).
+  // 그 자리를 유일한 출구로 바꾼다 — 버튼 예산(≤3)은 그대로 두고 막다른 길만 없앤다.
+  // 해제는 여전히 **명시적 행동**이다. 착용품이 조용히 녹는 일은 일어나지 않는다.
+  const mid =
+    !ok && !freeBase
+      ? button('무기 해제하고 넣기', { small: true, data: { act: 'unequip-base' } })
+      : button('비우기', { small: true, disabled: items.length === 0, data: { act: 'clear' } });
 
   const foot = `${button('다음 →', {
     variant: 'primary',
@@ -364,7 +404,7 @@ function materialsHtml(): string {
     disabled: !ok,
     data: { act: 'next' },
   })}
-  ${button('비우기', { small: true, data: { act: 'clear' } })}
+  ${mid}
   <span class="u-right">${button('닫기', { data: { act: 'close' } })}</span>`;
 
   return panel('대장간', body, {
@@ -657,6 +697,15 @@ function placeAt(uid: string, slot: number): void {
   const item = st.inv.find((v) => v.instance.uid === uid);
   if (!item) return;
   if (filledItems().some((v) => v.instance.uid === uid)) return;
+
+  // ★ 착용 중인 것은 녹이지 못한다.
+  // 벼리기는 재료를 소모하고 실패하면 파괴까지 한다. 지금 입고 있는 것이 그렇게
+  // 사라지면 다음 판을 맨몸으로 시작하게 되는데, 그 순간을 클릭 한 번으로 만들면 안 된다.
+  // 여기가 클릭·드래그 양쪽이 지나는 유일한 길목이라 검사는 이 한 곳이면 된다.
+  if (isGearEquipped(uid)) {
+    showToast(`${item.archetype.name} 은(는) 착용 중입니다 — 인벤토리(I)에서 해제 후 넣으세요`);
+    return;
+  }
   // 찬 칸에 떨어뜨리면 그 칸의 물건을 밀어내지 않는다 — 조용히 사라지는 게 제일 나쁘다
   let target = slot;
   if (st.slots[target] !== null) {
@@ -670,6 +719,21 @@ function placeAt(uid: string, slot: number): void {
   st.slots[target] = item;
   st.tick = true;
   render();
+}
+
+/**
+ * 넣을 수 있는 베이스가 착용 중인 것뿐일 때의 유일한 출구.
+ * 자동으로 벗기지 않고 **플레이어가 누른 순간에만** 벗는다 — 그게 이 규칙의 요지다.
+ */
+function unequipBaseAndPlace(): void {
+  const base = st.inv.find(
+    (v) => v.archetype.kind !== 'material' && isGearEquipped(v.instance.uid),
+  );
+  if (!base) return;
+  const slot = gearSlotOfUid(base.instance.uid);
+  if (slot !== null) unequipGear(slot);
+  placeFirstEmpty(base.instance.uid);
+  showToast(`${base.archetype.name} 해제 후 넣었습니다`);
 }
 
 function placeFirstEmpty(uid: string): void {
@@ -1019,6 +1083,9 @@ function onClick(ev: Event): void {
       st.tick = true;
       render();
       break;
+    case 'unequip-base':
+      unequipBaseAndPlace();
+      break;
     case 'again':
       st.result = null;
       st.phase = 'materials';
@@ -1096,6 +1163,12 @@ export function forgeInventory(): ItemView[] {
 
 export function pushToForge(item: ItemView): boolean {
   if (!isForgeOpen() || st.phase !== 'materials') return false;
+  // 인벤에서 밀어 넣는 경로는 placeAt 을 타지 않는다. 같은 규칙을 여기서도 건다 —
+  // 한쪽만 막아 두면 그 우회로가 결국 발견된다
+  if (isGearEquipped(item.instance.uid)) {
+    showToast(`${item.archetype.name} 은(는) 착용 중입니다 — 해제 후 넣으세요`);
+    return false;
+  }
   const i = st.slots.findIndex((s) => s === null);
   if (i < 0) {
     showToast(`대장간이 가득 찼습니다 (${FORGE_SLOTS}칸)`);

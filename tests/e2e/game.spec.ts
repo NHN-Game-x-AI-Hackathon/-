@@ -281,6 +281,132 @@ test.describe('E9. 착용이 전투에 반영된다 ★', () => {
   });
 });
 
+test.describe('UX. 슬롯 파고들기 · 착용품 보호', () => {
+  test('[U1] 착용 탭에서 무기 칸을 누르면 무기만 남는다', async ({ page }) => {
+    test.setTimeout(75_000);
+    await enterGame(page, '슬롯필터');
+    await fightUntilEquipped(page); // 뭐라도 하나 껴야 화면이 의미를 갖는다
+
+    await page.keyboard.press('i');
+    await page.waitForTimeout(1200);
+
+    // [착용] 탭으로
+    await page.evaluate(() => {
+      document.querySelector<HTMLElement>('[data-tab="worn"]')?.click();
+    });
+    await page.waitForTimeout(600);
+
+    const slots = await page.evaluate(
+      () => document.querySelectorAll('#ui-overlay [data-slot]').length,
+    );
+    console.log('착용 탭 슬롯 수:', slots);
+    expect(slots, '착용 칸이 눌러지는 형태가 아니다').toBeGreaterThanOrEqual(4);
+
+    // 무기 칸 진입
+    await page.evaluate(() => {
+      document.querySelector<HTMLElement>('[data-slot="weapon"]')?.click();
+    });
+    await page.waitForTimeout(600);
+
+    const focus = await page.evaluate(() => {
+      const root = document.getElementById('ui-overlay');
+      const txt = root?.textContent ?? '';
+      const cells = [...(root?.querySelectorAll('.cell[data-uid]') ?? [])];
+      return {
+        back: !!root?.querySelector('[data-slot-back]'),
+        hasWornSection: /착용 중/.test(txt),
+        hasPickSection: /낄 수 있는 것/.test(txt),
+        cells: cells.length,
+      };
+    });
+    console.log('무기 칸 진입:', JSON.stringify(focus));
+    expect(focus.back, '되돌아갈 길이 없다').toBe(true);
+    expect(focus.hasWornSection, '"착용 중" 구획이 없다').toBe(true);
+    expect(focus.hasPickSection, '"낄 수 있는 것" 구획이 없다').toBe(true);
+
+    // 되돌아오기
+    await page.evaluate(() => {
+      document.querySelector<HTMLElement>('[data-slot-back]')?.click();
+    });
+    await page.waitForTimeout(500);
+    const backOk = await page.evaluate(
+      () => document.querySelectorAll('#ui-overlay [data-slot]').length >= 4,
+    );
+    expect(backOk, '뒤로 눌러도 착용 전체로 안 돌아온다').toBe(true);
+  });
+
+  test('[U2] 착용 중인 장비는 대장간에 들어가지 않는다', async ({ page }) => {
+    test.setTimeout(75_000);
+    await enterGame(page, '착용보호');
+
+    // GDD 시작 상태가 "기본검 착용" 이므로 싸울 필요 없이 착용 중인 물건이 이미 있다
+    const armed = await combatState(page);
+    console.log('시작 착용 상태:', JSON.stringify(armed));
+    expect(armed?.equipped, '시작하자마자 기본검을 들고 있어야 한다').toContain('weapon');
+
+    await page.keyboard.press('f');
+    await page.waitForTimeout(1200);
+
+    const locked = await page.evaluate(() => {
+      const root = document.getElementById('ui-overlay');
+      const cells = [...(root?.querySelectorAll('.cell[data-locked]') ?? [])];
+      return {
+        count: cells.length,
+        note: /착용 중이라 넣을 수 없습니다/.test(root?.textContent ?? ''),
+      };
+    });
+    console.log('잠긴 칸:', JSON.stringify(locked));
+    expect(locked.count, '착용 중인데 잠금 표시가 없다').toBeGreaterThan(0);
+
+    // 눌러도 슬롯에 들어가면 안 된다
+    const before = await page.evaluate(
+      () => (document.getElementById('ui-overlay')?.textContent ?? '').match(/(\d) \/ 9 칸/)?.[1],
+    );
+    await page.evaluate(() => {
+      document.querySelector<HTMLElement>('.cell[data-locked]')?.click();
+    });
+    await page.waitForTimeout(800);
+    const after = await page.evaluate(
+      () => (document.getElementById('ui-overlay')?.textContent ?? '').match(/(\d) \/ 9 칸/)?.[1],
+    );
+    console.log(`슬롯 채움: ${before} → ${after}`);
+    expect(after, '착용 중인 장비가 대장간에 들어갔다').toBe(before);
+  });
+
+  test('[U3] 막다른 길이 없다 — 넣을 베이스가 착용품뿐이면 해제 경로가 보인다', async ({
+    page,
+  }) => {
+    await enterGame(page, '탈출구');
+    await page.keyboard.press('f');
+    await page.waitForTimeout(1200);
+
+    const exitPath = await page.evaluate(() => {
+      const root = document.getElementById('ui-overlay');
+      return {
+        hasExit: !!root?.querySelector('[data-act="unequip-base"]'),
+        hint: /해제/.test(root?.textContent ?? ''),
+        buttons: root?.querySelectorAll('button, .btn').length ?? 0,
+      };
+    });
+    console.log('탈출구:', JSON.stringify(exitPath));
+    expect(exitPath.hasExit, '베이스가 전부 착용 중인데 나갈 길이 없다 — 막다른 길').toBe(true);
+    expect(exitPath.buttons, `버튼 ${exitPath.buttons}개 (하드룰 ≤3)`).toBeLessThanOrEqual(3);
+
+    // 눌러서 실제로 들어가는지
+    await page.evaluate(() => {
+      document.querySelector<HTMLElement>('[data-act="unequip-base"]')?.click();
+    });
+    await page.waitForTimeout(900);
+    const after = await page.evaluate(() => {
+      const txt = document.getElementById('ui-overlay')?.textContent ?? '';
+      return { filled: txt.match(/(\d) \/ 9 칸/)?.[1], ready: /베이스가 들어갔습니다/.test(txt) };
+    });
+    console.log('해제 후:', JSON.stringify(after));
+    expect(after.filled, '해제했는데 대장간에 안 들어갔다').toBe('1');
+    expect(after.ready, '베이스로 인정되지 않았다').toBe(true);
+  });
+});
+
 test.describe('E. 아바타 착용', () => {
   test('[E7][E11] 인벤토리에서 착용 액션이 존재한다', async ({ page }) => {
     await enterGame(page, '착용');
@@ -288,14 +414,21 @@ test.describe('E. 아바타 착용', () => {
     await page.waitForTimeout(1500);
     const found = await page.evaluate(() => {
       const root = document.getElementById('ui-overlay');
-      if (!root) return { equip: 0, avatarTab: false };
+      if (!root) return { equip: 0, unequip: 0, avatarTab: false };
       const txt = root.textContent ?? '';
       return {
         equip: root.querySelectorAll('[data-act="equip"], [data-act="wear"]').length,
+        unequip: root.querySelectorAll('[data-act="unequip"]').length,
         avatarTab: /아바타/.test(txt),
       };
     });
     console.log('착용 UI:', JSON.stringify(found));
-    expect(found.equip, '착용 버튼(data-act=equip)이 하나도 없다').toBeGreaterThan(0);
+    // 어느 쪽이 뜨는지는 상태가 정한다. 기본검을 이미 끼고 시작하므로 보통 [해제]다.
+    // 중요한 것은 "입고 벗는 결정"이 화면에 존재하는가 하나다
+    expect(
+      found.equip + found.unequip,
+      '착용/해제 액션이 하나도 없다 — 입고 벗는 결정이 화면에서 사라졌다',
+    ).toBeGreaterThan(0);
+    expect(found.avatarTab, '아바타 탭이 없다').toBe(true);
   });
 });

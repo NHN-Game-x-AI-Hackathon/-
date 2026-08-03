@@ -79,6 +79,8 @@ export interface ItemDetailOpts {
   readOnly?: boolean;
   /** readOnly 사유 한 줄 */
   note?: string;
+  /** 지금 낀 것과의 차이. statDelta() 결과를 넣는다 */
+  compareHtml?: string;
 }
 
 /**
@@ -103,7 +105,11 @@ export function renderItemDetail(item: ItemView | null, opts: ItemDetailOpts = {
   });
 
   const note = opts.note ? `<p class="u-fs-3 u-ink-3">${escapeHtml(opts.note)}</p>` : '';
-  return note ? `<div class="u-col">${body}${note}</div>` : body;
+  // 비교는 **액션 바로 위**에 둔다. 누를지 말지를 정하는 근거이므로
+  // 스크롤해서 찾아야 하는 자리에 있으면 없는 것과 같다.
+  const compare = opts.compareHtml ?? '';
+  if (!note && !compare) return body;
+  return `<div class="u-col">${body}${compare}${note}</div>`;
 }
 
 // ============================================================================

@@ -58,6 +58,7 @@ import {
   panel,
   searchBar,
   section,
+  statDelta,
   statList,
   toast,
 } from '../components';
@@ -112,6 +113,12 @@ interface State {
   kind: ItemKind | 'all';
   sort: SortKey;
   selected: string | null;
+  /**
+   * 착용 탭에서 슬롯 하나를 눌러 그 칸만 보고 있는 상태.
+   * "이 칸에 뭘 낄 수 있지?" 가 플레이어가 실제로 하는 질문인데,
+   * 전체 목록에서 그걸 눈으로 골라내게 하면 아무도 안 한다.
+   */
+  slotFocus: keyof EquippedSlots | null;
 }
 
 export interface InventoryOpts {
@@ -406,6 +413,65 @@ function itemGridHtml(state: State): string {
   return itemGrid(cells, { cols: COLS });
 }
 
+/**
+ * ★ 슬롯 하나만 파고든 화면.
+ *
+ * 착용 탭에서 [무기] 칸을 누르면 무기만 남는다 — 지금 낀 것과 낄 수 있는 것으로 나눠서.
+ * 방어구 칸도 마찬가지로 그 부위만 걸린다(투구 칸에 흉갑은 안 나온다).
+ * 화면 하나가 질문 하나에만 답하게 만드는 것이 여기 목적이다.
+ */
+function slotFocusHtml(state: State, slot: keyof EquippedSlots): string {
+  const curUid = state.gear[slot];
+  const cur = curUid === null ? null : (owned(state, curUid) ?? null);
+
+  // 이 칸에 실제로 들어갈 수 있는 것만. slotOf 가 부위까지 본다
+  const fits = state.items.filter((v) => slotOf(v) === slot);
+  const others = fits
+    .filter((v) => v.instance.uid !== curUid)
+    .sort((a, b) => {
+      const d = tierRank(b.instance.tier) - tierRank(a.instance.tier);
+      return d !== 0 ? d : a.archetype.name.localeCompare(b.archetype.name, 'ko');
+    });
+
+  const wornBody = cur
+    ? itemGrid(
+        [
+          itemCell(cur, {
+            selected: cur.instance.uid === state.selected,
+            viewerNick: state.viewerNick,
+            data: { eq: '1' },
+          }),
+        ],
+        { cols: COLS },
+      )
+    : emptyState('이 칸은 비어 있습니다', { hint: '아래에서 하나를 골라 착용하세요' });
+
+  const restBody = others.length
+    ? itemGrid(
+        others.map((v) =>
+          itemCell(v, {
+            selected: v.instance.uid === state.selected,
+            count: state.stackCount[v.instance.uid],
+            viewerNick: state.viewerNick,
+          }),
+        ),
+        { cols: COLS },
+      )
+    : emptyState(`아직 ${GEAR_SLOT_KO[slot]}(으)로 쓸 것이 없습니다`, {
+        hint: '몹을 잡거나 대장간에서 벼려 보세요',
+      });
+
+  return `<div class="u-col">
+    <div class="slotnav">
+      <div class="slotnav__back" role="button" tabindex="0" data-slot-back="1"
+        aria-label="착용 전체 보기로 돌아가기">← 착용 전체</div>
+      <span class="slotnav__title">${escapeHtml(GEAR_SLOT_KO[slot])}</span>
+    </div>
+    ${section(`착용 중 · ${GEAR_SLOT_KO[slot]}`, wornBody)}
+    ${section(`낄 수 있는 것 ${others.length}개`, restBody)}
+  </div>`;
+}
+
 /** [착용] 탭 — 프리뷰와 장착 슬롯은 여기 하나에만 있다 */
 function wornHtml(state: State): string {
   const weaponUid = state.gear.weapon;
@@ -422,16 +488,23 @@ function wornHtml(state: State): string {
     <i class="floor"></i>
   </div>`;
 
+  // 칸 자체가 "눌러서 들어가는 문"이다. 비어 있는 칸일수록 더 그래야 한다 —
+  // 빈 칸만 4개 보여주고 끝내면 여기서 뭘 해야 하는지 아무도 모른다.
   const gearSlots = GEAR_SLOTS.map((key) => {
     const uid = state.gear[key];
     const view = uid === null ? null : (owned(state, uid) ?? null);
-    return `<div class="inv-slot">
+    const fits = state.items.filter((v) => slotOf(v) === key).length;
+    const label = GEAR_SLOT_KO[key];
+    return `<div class="inv-slot inv-slot--go" role="button" tabindex="0" data-slot="${key}"
+      aria-label="${escapeHtml(`${label} 칸 · ${view ? view.archetype.name : '비어 있음'} · 낄 수 있는 것 ${fits}개`)}">
       ${itemCell(view, {
         selected: uid !== null && uid === state.selected,
         viewerNick: state.viewerNick,
         data: view ? { eq: '1' } : undefined,
       })}
-      <span class="inv-slot__label">${escapeHtml(GEAR_SLOT_KO[key])}</span>
+      <span class="inv-slot__label">${escapeHtml(label)}${
+        fits > 0 ? `<b class="inv-slot__n">${fits}</b>` : ''
+      }</span>
     </div>`;
   }).join('');
 
@@ -459,6 +532,8 @@ function wornHtml(state: State): string {
 }
 
 function viewHtml(state: State): string {
+  if (state.tab === 'worn' && state.slotFocus !== null)
+    return slotFocusHtml(state, state.slotFocus);
   if (state.tab === 'worn') return wornHtml(state);
   if (state.tab === 'avatar') return avatarGridHtml(state);
   return `${state.tab === 'codex' ? codexSummary(state) : ''}${itemGridHtml(state)}`;
@@ -505,10 +580,27 @@ function detailHtml(state: State): string {
     });
   }
 
+  const equipped = isEquipped(state, uid);
   return renderItemDetail(view, {
     viewerNick: state.viewerNick,
-    equipped: isEquipped(state, uid),
+    equipped,
+    compareHtml: compareBlock(state, view, equipped),
+    // 재료는 착용 버튼이 없다. 그러면 "그래서 이걸 어쩌라고" 로 끝나므로 갈 곳을 알려준다
+    note:
+      view.archetype.kind === 'material'
+        ? '재료입니다 — 대장간(F)에 넣어 장비를 벼립니다.'
+        : undefined,
   });
+}
+
+/** 지금 낀 것과의 차이. 이미 낀 것 자신이나 재료에는 띄우지 않는다 */
+function compareBlock(state: State, view: ItemView, equipped: boolean): string | undefined {
+  if (equipped) return undefined;
+  const slot = slotOf(view);
+  if (slot === null) return undefined;
+  const curUid = state.gear[slot];
+  const cur = curUid === null ? null : (owned(state, curUid) ?? null);
+  return statDelta(view.instance.stats, cur ? cur.instance.stats : null);
 }
 
 function capacityHtml(state: State): string {
@@ -572,6 +664,24 @@ details[open] > .fold__sum::before { content:'▾'; }
   gap: var(--slot-gap); }
 .inv-slot { display:flex; flex-direction:column; align-items:center; gap: var(--s-1); }
 .inv-slot__label { font-size: var(--fs-1); letter-spacing: var(--ls-label); color: var(--ink-3); }
+
+/* 칸이 "눌러서 들어가는 문"이라는 것을 보이게 한다 */
+.inv-slot--go { cursor:pointer; border-radius: var(--r-2); padding: 2px; }
+.inv-slot--go:hover .inv-slot__label,
+.inv-slot--go:focus-visible .inv-slot__label { color: var(--brass); }
+.inv-slot--go:focus-visible { outline: 2px solid var(--brass); outline-offset: 2px; }
+/* 낄 수 있는 것의 개수 — 빈 칸이 왜 비어 있는지, 채울 게 있는지 없는지가 여기서 갈린다 */
+.inv-slot__n { margin-left: var(--s-1); font-family: var(--font-num);
+  font-weight: 700; color: var(--brass); }
+
+/* 슬롯 파고들기 머리말 — 되돌아갈 길이 항상 보여야 한다 */
+.slotnav { display:flex; align-items:center; gap: var(--s-3);
+  padding-bottom: var(--s-2); border-bottom: 1px solid var(--line); }
+.slotnav__back { cursor:pointer; font-size: var(--fs-3); color: var(--ink-3);
+  padding: var(--s-1) var(--s-2); border-radius: var(--r-2); }
+.slotnav__back:hover, .slotnav__back:focus-visible { color: var(--brass); }
+.slotnav__back:focus-visible { outline: 2px solid var(--brass); outline-offset: 1px; }
+.slotnav__title { font-size: var(--fs-4); font-weight:600; color: var(--ink); }
 
 .inv-view { max-height: calc(var(--slot) * 5 + var(--slot-gap) * 5); overflow-y:auto; }
 .inv-toast { position:fixed; left:50%; bottom: var(--s-5); transform: translateX(-50%); z-index: var(--z-toast); }
@@ -640,6 +750,7 @@ export function openInventory(opts: InventoryOpts = {}): void {
     kind: 'all',
     sort: 'tier',
     selected: null,
+    slotFocus: null,
   };
   state.selected = defaultSelection(state);
 
@@ -686,6 +797,12 @@ export function openInventory(opts: InventoryOpts = {}): void {
   };
 
   const sendToForge = (view: ItemView): void => {
+    // 대장간 쪽에서도 막지만 여기서 먼저 잡는다 — 칸 두 번 누르는 경로가
+    // 제일 무심코 일어나고, 그때 "왜 안 들어가지" 가 아니라 이유가 보여야 한다
+    if (isEquipped(state, view.instance.uid)) {
+      flash(`${view.archetype.name} 은(는) 착용 중입니다 — [착용] 탭에서 해제 후 넣으세요`);
+      return;
+    }
     if (opts.onForge) opts.onForge(view);
     else flash(`${view.archetype.name} 을(를) 대장간에 올렸습니다`);
   };
@@ -700,6 +817,9 @@ export function openInventory(opts: InventoryOpts = {}): void {
     if (state.tab === key) return;
     state.tab = key;
     state.kind = 'all';
+    // 탭을 옮기면 파고들었던 슬롯은 풀린다. 안 그러면 [착용] 으로 돌아왔을 때
+    // 갑자기 무기 화면이 떠서 "내가 뭘 눌렀더라" 가 된다
+    state.slotFocus = null;
     state.selected = defaultSelection(state);
     refresh({ view: true, tools: true });
   };
@@ -726,6 +846,18 @@ export function openInventory(opts: InventoryOpts = {}): void {
       state.avatar = unequipAvatar(av.slot);
       flash(`${av.name} 해제`);
     } else return;
+    refresh({ view: true });
+  }
+
+  /** 착용 탭에서 칸을 눌러 그 슬롯만 파고든다 / 되돌아온다 */
+  function focusSlot(slot: keyof EquippedSlots | null): void {
+    state.slotFocus = slot;
+    // 들어가면 그 칸에 낀 것을 미리 골라 둔다 — 상세가 비어 있으면 화면이 반쪽이다
+    if (slot !== null) {
+      const cur = state.gear[slot];
+      const first = state.items.find((v) => slotOf(v) === slot);
+      state.selected = cur ?? first?.instance.uid ?? null;
+    }
     refresh({ view: true });
   }
 
@@ -790,6 +922,17 @@ export function openInventory(opts: InventoryOpts = {}): void {
         return;
       }
 
+      if (target.closest('[data-slot-back]')) {
+        focusSlot(null);
+        return;
+      }
+      // 슬롯 진입은 칸 선택보다 먼저 본다. 순서가 바뀌면 칸만 선택되고 안 들어간다
+      const slotGo = target.closest<HTMLElement>('[data-slot]');
+      if (slotGo && state.slotFocus === null) {
+        focusSlot(slotGo.dataset.slot as keyof EquippedSlots);
+        return;
+      }
+
       const cell = target.closest<HTMLElement>('.cell[data-uid], .cell[data-avatar]');
       if (cell) selectCell(cell);
     },
@@ -822,6 +965,17 @@ export function openInventory(opts: InventoryOpts = {}): void {
       if (tab) {
         ev.preventDefault();
         switchTab((tab.dataset.tab ?? 'gear') as TabKey);
+        return;
+      }
+      if (target.closest('[data-slot-back]')) {
+        ev.preventDefault();
+        focusSlot(null);
+        return;
+      }
+      const slotGo = target.closest<HTMLElement>('[data-slot]');
+      if (slotGo && state.slotFocus === null) {
+        ev.preventDefault();
+        focusSlot(slotGo.dataset.slot as keyof EquippedSlots);
         return;
       }
       const cell = target.closest<HTMLElement>('.cell[data-uid], .cell[data-avatar]');
