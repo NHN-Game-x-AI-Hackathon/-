@@ -895,6 +895,209 @@ textarea {
   color: var(--ink);
 }
 
+/* ============================================================================
+   모루 — LLM 을 기다리는 3~4.5초를 채운다.
+   에셋이 0개라 도형·그림자·keyframes 만으로 세운다.
+   ★ 망치가 내려찍는 순간(--beat 의 42%)에 불꽃과 섬광이 동시에 터져야
+     "두들긴다" 로 읽힌다. 타이밍이 어긋나면 그냥 도형이 움직이는 것으로 보인다.
+   ============================================================================ */
+/* 바깥 틀은 자리만 잡는다. 확대는 .anvil__stage 하나만 건드린다 —
+   자식마다 scale 을 걸면 absolute 좌표계가 어긋난다. */
+.anvil {
+  --k: 1.7; /* 200px 로 뒀더니 넓은 패널 안에서 장난감처럼 보였다 */
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: calc(132px * var(--k));
+  /* 화로의 열기. 빈 공간이 "덜 만든 화면"이 아니라 "어두운 대장간"으로 읽히게 한다.
+     ⚠ 패널보다 어두운 색(--pit)을 깔면 그라디언트가 끝나는 자리에 사각형 경계가
+        드러나 "상자"로 보인다. 밝은 쪽으로만 번지게 두고 어두운 층은 쓰지 않는다. */
+  background: radial-gradient(
+    ellipse 240px 130px at 50% 74%,
+    color-mix(in srgb, var(--ember) 20%, transparent),
+    transparent 72%
+  );
+}
+.anvil__stage {
+  --beat: 760ms;
+  position: relative;
+  width: 200px;
+  height: 132px;
+  scale: var(--k);
+}
+.anvil i,
+.anvil span {
+  position: absolute;
+  display: block;
+}
+
+/* 모루 몸통 — 위가 넓고 아래로 잘록해지는 실루엣 */
+.anvil__body {
+  left: 50%;
+  top: 62px;
+  width: 116px;
+  height: 26px;
+  margin-left: -58px;
+  border-radius: 4px 10px 4px 4px;
+  background: linear-gradient(180deg, var(--raised-hi), var(--raised));
+  border: 1px solid var(--edge);
+  box-shadow: var(--sh-slot);
+}
+.anvil__base {
+  left: 50%;
+  top: 88px;
+  width: 62px;
+  height: 30px;
+  margin-left: -31px;
+  border-radius: 0 0 6px 6px;
+  background: linear-gradient(180deg, var(--raised), var(--pit));
+  border: 1px solid var(--edge);
+  border-top: 0;
+}
+
+/* 달군 쇠 — 망치가 닿는 순간 가장 밝다 */
+.anvil__glow {
+  left: 50%;
+  top: 56px;
+  width: 46px;
+  height: 10px;
+  margin-left: -23px;
+  border-radius: var(--r-pill);
+  background: var(--ember);
+  filter: blur(3px);
+  animation: anvil-glow var(--beat) ease-in-out infinite;
+}
+@keyframes anvil-glow {
+  0%,
+  30% {
+    opacity: 0.45;
+    transform: scaleX(0.9);
+  }
+  42% {
+    opacity: 1;
+    transform: scaleX(1.35);
+  }
+  70%,
+  100% {
+    opacity: 0.45;
+    transform: scaleX(0.9);
+  }
+}
+
+/* 망치 — 들어올렸다가 내려찍는다 */
+.anvil__hammer {
+  left: 50%;
+  top: 4px;
+  width: 58px;
+  height: 20px;
+  margin-left: -29px;
+  border-radius: 3px;
+  background: linear-gradient(180deg, var(--brass), var(--brass-dim));
+  border: 1px solid var(--edge);
+  transform-origin: 78% 120%;
+  animation: anvil-strike var(--beat) cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+.anvil__hammer::after {
+  /* 자루 */
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 18px;
+  width: 7px;
+  height: 34px;
+  margin-left: -3px;
+  border-radius: 2px;
+  background: var(--raised-hi);
+  border: 1px solid var(--edge);
+}
+@keyframes anvil-strike {
+  0% {
+    transform: translateY(-14px) rotate(-32deg);
+  }
+  38% {
+    transform: translateY(2px) rotate(4deg);
+  }
+  42% {
+    transform: translateY(4px) rotate(6deg);
+  }
+  58% {
+    transform: translateY(-4px) rotate(-10deg);
+  }
+  100% {
+    transform: translateY(-14px) rotate(-32deg);
+  }
+}
+
+/* 불꽃 — 타격 순간에만 튄다 */
+.anvil__spark {
+  left: 50%;
+  top: 58px;
+  width: 3px;
+  height: 3px;
+  border-radius: var(--r-pill);
+  background: var(--ember-hi);
+  opacity: 0;
+  animation: anvil-spark var(--beat) ease-out infinite;
+  animation-delay: var(--d, 0ms);
+}
+@keyframes anvil-spark {
+  0%,
+  40% {
+    opacity: 0;
+    transform: translate(0, 0) scale(1);
+  }
+  46% {
+    opacity: 1;
+    transform: translate(calc(var(--x) * 0.3), -10px) scale(1.2);
+  }
+  75% {
+    opacity: 0;
+    transform: translate(var(--x), -26px) scale(0.4);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--x), -26px) scale(0.4);
+  }
+}
+
+/* 멘트 — 글자가 바뀌는 것이 보여야 "진행 중" 으로 읽힌다 */
+.anvil__line {
+  min-height: 1.4em;
+  font-size: var(--fs-4);
+  color: var(--ink-2);
+  letter-spacing: var(--ls-label);
+  text-align: center;
+}
+.anvil__line.is-swap {
+  animation: anvil-line 320ms ease-out;
+}
+@keyframes anvil-line {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* 움직임을 줄여 달라고 한 사람에게는 멈춘 모루를 보여준다.
+   멘트는 계속 바뀌므로 진행 중이라는 정보는 그대로 전달된다. */
+@media (prefers-reduced-motion: reduce) {
+  .anvil__hammer,
+  .anvil__glow,
+  .anvil__spark {
+    animation: none;
+  }
+  .anvil__hammer {
+    transform: translateY(2px) rotate(4deg);
+  }
+  .anvil__line.is-swap {
+    animation: none;
+  }
+}
+
 /* ── 조합 결과 스프라이트 ──
    AI가 만든 그림이라 매번 다르다. 픽셀이 뭉개지면 이 게임의 톤이 죽으므로
    보간을 끈다(image-rendering: pixelated). 없으면 JS가 제거한다. */

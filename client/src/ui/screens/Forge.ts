@@ -72,6 +72,12 @@ import { MOCK_ITEMS, MOCK_NICK, MOCK_SIM_CURVE, findArchetype } from '../mockDat
 // 막1은 실제 응답이 늦으면 그만큼 길어진다(= 진짜 대기). 최소 길이만 보장한다.
 const T_ACT1_MIN = 1200;
 const T_ACT2 = 1700;
+/**
+ * 검증 연출의 하한. 앞에서 오래 기다린 사람은 뒤를 줄여 준다.
+ * 0 으로 두지 않는 이유는 200판 그래프가 이 게임의 핵심 주장("엔진이 검증한다")이라
+ * 아예 안 보이면 안 되기 때문이다.
+ */
+const T_ACT2_MIN = 700;
 /** 캐시 히트여도 짧게 재생한다 — 연출 일관성(§8.5) */
 const T_ACT2_CACHED = 600;
 const T_ACT3_DELAY = 260;
@@ -458,21 +464,58 @@ function confirmHtml(): string {
 // 재렌더로 갈아끼우면 .cell--heating 의 가열 애니메이션이 처음부터 다시 돈다.
 // 버튼을 하나도 두지 않는다. 여기서 누를 수 있는 것이 없다는 게 이 단계의 내용이다.
 
-function forgingHtml(): string {
-  const names = filledItems()
-    .map(
-      (v, i) =>
-        `<span class="reading__item" style="--i:${i}">${escapeHtml(v.archetype.name)}</span>`,
-    )
-    .join('');
+/**
+ * 대기 중 멘트. 새 조합은 LLM 왕복에 3~4.5초가 걸리고, 그 시간은 없앨 수 없다.
+ * 없앨 수 없으면 **볼 만하게** 만든다.
+ *
+ * 진행 상황을 흉내내는 가짜 문구("70% 완료")는 쓰지 않는다. 실제로 아는 것만 말한다 —
+ * 지금 무엇을 하고 있는지, 그리고 이 게임이 어떤 게임인지.
+ */
+const ANVIL_LINES: readonly string[] = [
+  '화로에 불을 올린다',
+  '쇠가 붉어지기를 기다린다',
+  '넣은 것들의 이름을 읽는다',
+  '이름과 이름 사이를 맞춰 본다',
+  '말이 되는 결합인지 헤아린다',
+  '형태를 잡는다',
+  '날을 세운다',
+  '두들겨 결을 편다',
+  '식히기 전에 한 번 더 본다',
+];
 
+/** 재료 이름을 한 번은 불러 준다 — 내가 넣은 것이 화면에 등장해야 내 조합이 된다 */
+function anvilLines(): string[] {
+  const mats = filledItems().map((v) => v.archetype.name);
+  const lines = [...ANVIL_LINES];
+  if (mats.length > 0) lines.splice(2, 0, `${mats[0]}… 쓸 만한 쇠다`);
+  if (mats.length > 1) lines.splice(5, 0, `${mats[1]}… 여기에 섞는다`);
+  return lines;
+}
+
+/** 모루와 망치. 에셋이 없으므로 도형과 그림자만으로 세운다 */
+function anvilHtml(): string {
+  return `<div class="anvil" role="img" aria-label="대장장이가 망치질하는 중">
+    <div class="anvil__stage">
+      <i class="anvil__hammer"></i>
+      <i class="anvil__body"></i>
+      <i class="anvil__base"></i>
+      <i class="anvil__glow"></i>
+      <span class="anvil__spark" style="--d:0ms;--x:-26px"></span>
+      <span class="anvil__spark" style="--d:60ms;--x:-9px"></span>
+      <span class="anvil__spark" style="--d:30ms;--x:11px"></span>
+      <span class="anvil__spark" style="--d:90ms;--x:28px"></span>
+    </div>
+  </div>`;
+}
+
+function forgingHtml(): string {
   const body = `
     <div id="forge-slots">${forgeGrid(st.slots, { viewerNick: st.nick })}</div>
 
     <div class="forge-stage u-col" style="align-items:center;justify-content:center;margin-top:var(--s-5);gap:var(--s-3)">
       <div id="forge-act1" class="u-col u-center" style="align-items:center;gap:var(--s-3)">
-        <span class="u-caps">막 1 — 화로가 이름을 읽는다</span>
-        <div class="reading">${names}</div>
+        ${anvilHtml()}
+        <p class="anvil__line" id="forge-line">${escapeHtml(anvilLines()[0] ?? '')}</p>
         <p class="u-fs-3 u-ink-3">이름만으로 무엇이 될지 정해진다</p>
       </div>
 
@@ -984,12 +1027,38 @@ function runSim(curve: number[], durationMs: number, seq: number): Promise<void>
   });
 }
 
+/**
+ * 대기 중 멘트를 돌린다. 반환값은 정지 함수 — 반드시 부른다.
+ *
+ * 응답이 언제 올지 모르므로 마지막 줄에서 멈추지 않고 계속 순환시킨다.
+ * 멈춰 있는 화면은 "멈췄다"로 읽히고, 그 순간 사람은 새로고침을 누른다.
+ */
+function startAnvilLines(seq: number): () => void {
+  const lines = anvilLines();
+  let i = 0;
+  const timer = window.setInterval(() => {
+    if (seq !== st.seq) return;
+    const el = root?.querySelector<HTMLElement>('#forge-line');
+    if (!el) return;
+    i = (i + 1) % lines.length;
+    el.textContent = lines[i] ?? '';
+    // 애니메이션을 재시작시키려면 클래스를 한 번 떼었다 붙여야 한다
+    el.classList.remove('is-swap');
+    void el.offsetWidth;
+    el.classList.add('is-swap');
+  }, 1400);
+
+  return () => window.clearInterval(timer);
+}
+
 async function doForge(): Promise<void> {
   if (!hasBase() || st.phase !== 'confirm') return;
 
   const seq = st.seq;
   st.phase = 'forging';
   render();
+
+  const stopLines = startAnvilLines(seq);
 
   // 막1 — 가열. 등급 테두리가 탈색되면서 화로 색만 남는다(tokens.css §12)
   const cells = Array.from(
@@ -1005,11 +1074,13 @@ async function doForge(): Promise<void> {
     ? wait(T_DEMO_LATENCY).then(() => demoResponse(st.demo as DemoOutcome))
     : api.forge(buildRequest());
 
+  const waitStart = Date.now();
   let res: ForgeResponse;
   try {
     const [r] = await Promise.all([call, wait(T_ACT1_MIN)]);
     res = r;
   } catch (err) {
+    stopLines();
     if (seq !== st.seq) return;
     st.phase = 'confirm';
     render();
@@ -1018,7 +1089,13 @@ async function doForge(): Promise<void> {
     );
     return;
   }
+  stopLines();
   if (seq !== st.seq) return;
+
+  // 이미 오래 기다린 사람에게 검증 연출까지 길게 보여주면 그때부터는 지루함이다.
+  // 실측: 캐시 미스 2.9~4.5초, 캐시 히트 0.02초. 앞에서 쓴 시간만큼 뒤를 줄인다.
+  const waited = Date.now() - waitStart;
+  const act2Ms = Math.max(T_ACT2_MIN, T_ACT2 - Math.max(0, waited - T_ACT1_MIN));
 
   // 막2 — 검증 200판. 불성립·파괴는 검증할 물건 자체가 없으므로 건너뛴다.
   if (res.outcome === 'success') {
@@ -1027,7 +1104,7 @@ async function doForge(): Promise<void> {
     act1?.classList.add('u-hidden');
     act2?.classList.remove('u-hidden');
     const curve = res.simReport?.curve.length ? res.simReport.curve : MOCK_SIM_CURVE;
-    await runSim(curve, res.cacheHit ? T_ACT2_CACHED : T_ACT2, seq);
+    await runSim(curve, res.cacheHit ? T_ACT2_CACHED : act2Ms, seq);
     if (seq !== st.seq) return;
   }
 
