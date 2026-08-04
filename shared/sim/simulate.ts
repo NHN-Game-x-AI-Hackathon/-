@@ -27,6 +27,28 @@ import type { Option, SimReport, Stats, WeaponClass } from '../types';
 const REF_MOB_HP = 420;
 const REF_MOB_DEF = 12;
 const REF_MOB_ATK = 26;
+
+/**
+ * ★ 나머지 장비. 검사 대상 아이템 **하나만** 들려 보내면 안 된다.
+ *
+ * 처음에 PLAYER_BASE + 대상 아이템 만으로 돌렸더니, 플레이어가 방어구 없이
+ * 맨몸으로 중반 몹과 싸우는 모양이 되어 정상적인 아이템의 68%가 탈락했다.
+ * 아이템이 나빠서가 아니라 모델이 틀린 것이다 — 실제로는 슬롯이 넷이고
+ * 그 중 하나만 바뀐다.
+ *
+ * 그래서 "평균적인 나머지 세 칸"을 고정값으로 깔고, 그 위에 대상을 얹는다.
+ * 값은 common~rare 방어구 3점의 대략치다. 바꾸면 통과 기준이 통째로 움직이므로
+ * 반드시 `npm run sim:calibrate` 로 재보정할 것.
+ */
+const REF_LOADOUT: Stats = {
+  atk: 0,
+  hp: 90,
+  def: 22,
+  crit: 0,
+  critDmg: 0,
+  atkSpd: 0,
+  move: 0,
+};
 /** 몹이 때리는 간격 */
 const REF_MOB_SWING_MS = 1400;
 /** 플레이어가 피하는 비율 — 사람이 완벽하지 않다는 가정 */
@@ -36,8 +58,17 @@ const RUN_CAP_MS = 45_000;
 /** 시뮬 한 틱 */
 const TICK_MS = 50;
 
-/** 기준 장비(무기 없이 맨몸)의 TTK. 비율 판정의 분모 */
-const BASELINE_TTK_MS = 24_000;
+/**
+ * 비율 판정의 분모.
+ *
+ * ⚠️ 짐작으로 정하지 말 것. `npm run sim:calibrate` 로 실제 분포를 재서 넣는다.
+ *    처음에 24,000 으로 짐작해 넣었다가 실제(≈6,700)와 3.6배 어긋났고,
+ *    그 결과 **모든 등급이 밴드 아래로 떨어져 AI가 만든 장비가 하나도 통과하지 못했다.**
+ *    LLM 은 멀쩡히 동작하는데 화면에는 "균형을 잃어 부서졌다" 만 뜨는 상태였다.
+ *
+ * 2026-08-04 측정: common 6,128 / rare 7,439 / epic 6,967 / unique 6,020 / legendary 6,787
+ */
+const BASELINE_TTK_MS = 6_700;
 
 export interface SimInput {
   /** 장비가 더해주는 스탯 (기본 스탯 제외) */
@@ -106,7 +137,8 @@ interface RunResult {
 }
 
 function runOnce(input: SimInput, rng: () => number): RunResult {
-  const s = addStats(PLAYER_BASE, input.stats);
+  // 기본 스탯 + 나머지 세 칸 + 검사 대상
+  const s = addStats(addStats(PLAYER_BASE, REF_LOADOUT), input.stats);
   const spec = WEAPON_SPEC[input.weaponClass];
   // atkSpd 는 % 단위. 스윙 간격을 줄인다
   const swingMs = Math.max(80, spec.swingMs * (100 / (100 + s.atkSpd)));

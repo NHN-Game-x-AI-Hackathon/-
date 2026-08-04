@@ -34,7 +34,7 @@ app
   .then(() => {
     app.log.info(`sinsakkyo api ready on :${port}`);
     if (!llmEnabled()) {
-      app.log.warn('ANTHROPIC_API_KEY 없음 — 캐시 전용 모드. 새 조합은 만들어지지 않는다');
+      app.log.warn('OPENAI_API_KEY 없음 — 캐시 전용 모드. 새 조합은 만들어지지 않는다');
     }
   })
   .catch((err) => {

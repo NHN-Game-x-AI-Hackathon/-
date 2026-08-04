@@ -895,6 +895,35 @@ textarea {
   color: var(--ink);
 }
 
+/* ── 조합 결과 스프라이트 ──
+   AI가 만든 그림이라 매번 다르다. 픽셀이 뭉개지면 이 게임의 톤이 죽으므로
+   보간을 끈다(image-rendering: pixelated). 없으면 JS가 제거한다. */
+.forge-sprite {
+  width: 168px;
+  height: 168px;
+  image-rendering: pixelated;
+  border: 1px solid var(--line);
+  border-radius: var(--r-3);
+  background: var(--pit);
+  box-shadow: var(--sh-carve);
+  animation: sprite-in 420ms ease-out both;
+}
+@keyframes sprite-in {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .forge-sprite {
+    animation: none;
+  }
+}
+
 /* ── 착용 비교: "지금 낀 것보다 나은가" 한 눈에 ──
    색만으로 말하지 않는다. 부호(+ / −)가 먼저고 색은 거들 뿐이다. */
 .delta {

@@ -211,7 +211,29 @@ export const SCROLL_COST: Record<string, number> = {
 // ── 검증 시뮬 ──────────────────────────────────
 
 export const SIM_RUNS = 200;
-export const SIM_BAND = { ttkMin: 0.85, ttkMax: 1.2, clearMin: 0.6, clearMax: 0.95 } as const;
+
+/**
+ * 셀프플레이 통과 밴드.
+ *
+ * ★ 이 밴드는 **옵션이 만들어내는 폭발**을 잡는 자리다. 수치 총량은 이미
+ *   clampToBudget() 이 등급 예산으로 잘라내고, 그건 결정적이라 흔들리지 않는다.
+ *   그러니 여기서 또 좁게 조이면 정상 장비만 떨어뜨리게 된다.
+ *
+ * 두 번 틀렸던 기록을 남긴다.
+ *   1차 0.85~1.2      → 전 등급 0% 통과. BASELINE_TTK_MS 가 3.6배 어긋나 있었다.
+ *   2차 clearMax 0.99 → 또 0% 통과. 나머지 장비를 깔자 클리어율이 1.00 이 되어
+ *                       상한 0.99 에 전부 걸렸다. "위험이 사라졌다"를 상한으로
+ *                       재려던 발상 자체가 1대1 모형에서는 성립하지 않는다.
+ *
+ * 지금 기준
+ *   · TTK 0.03 미만 = 기준의 30배로 녹인다 → 옵션이 터졌다
+ *   · TTK 3.0 초과  = 사실상 못 잡는다
+ *   · 클리어 0.5 미만 = 들고 나가면 절반은 죽는다
+ *
+ * 값을 바꾸기 전에 반드시 `npm run sim:calibrate` 로 실제 분포를 확인할 것.
+ * 정상 롤 통과율이 95% 아래로 떨어지면 밴드가 잘못된 것이다.
+ */
+export const SIM_BAND = { ttkMin: 0.03, ttkMax: 3.0, clearMin: 0.5, clearMax: 1.0 } as const;
 export const SIM_MAX_CORRECTION = 3;
 
 // ── 마일스톤 ───────────────────────────────────

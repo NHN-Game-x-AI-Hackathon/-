@@ -49,20 +49,17 @@ export const FORGE_SCHEMA = {
             type: 'string',
             enum: ['on_hit', 'on_crit', 'on_kill', 'on_dodge', 'on_damaged', 'on_hp_below'],
           },
+          // strict 모드에서 "없을 수도 있는 객체"는 anyOf 가 아니라 타입 유니온으로 쓴다.
+          // anyOf 도 통과하지만 유니온 쪽이 스키마 처리가 단순해 첫 호출이 빠르다.
           condition: {
-            anyOf: [
-              { type: 'null' },
-              {
-                type: 'object',
-                additionalProperties: false,
-                required: ['type', 'op', 'value'],
-                properties: {
-                  type: { type: 'string', enum: ['hp_ratio', 'enemy_count', 'combo_count'] },
-                  op: { type: 'string', enum: ['lt', 'gt'] },
-                  value: { type: 'number' },
-                },
-              },
-            ],
+            type: ['object', 'null'],
+            additionalProperties: false,
+            required: ['type', 'op', 'value'],
+            properties: {
+              type: { type: 'string', enum: ['hp_ratio', 'enemy_count', 'combo_count'] },
+              op: { type: 'string', enum: ['lt', 'gt'] },
+              value: { type: 'number' },
+            },
           },
           effect: {
             type: 'string',

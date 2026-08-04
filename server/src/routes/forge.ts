@@ -6,10 +6,12 @@
  *    그래서 여기서 던지는 에러는 전부 "재시도해도 안전한 상태"로 남겨야 한다.
  */
 
+import { createReadStream } from 'node:fs';
 import type { ForgeRequest, ForgeResponse } from '@shared/types';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { usageTotals } from '../ai/client';
 import { ForgeBadRequest, forge } from '../ai/forgeService';
+import { spriteExists, spritePath } from '../ai/sprite';
 import { findPlayerByNick, findPlayerByToken } from '../db/queries';
 
 /** 각인의 주인을 클라가 보낸 닉으로 정하면 누구든 남의 이름으로 발견할 수 있다 */
@@ -51,6 +53,31 @@ export async function forgeRoutes(app: FastifyInstance): Promise<void> {
         error: { code: 'FORGE_UNAVAILABLE', messageKo: '대장간이 잠시 멎었습니다.' },
       });
     }
+  });
+
+  /**
+   * 조합으로 만들어진 스프라이트. 없으면 404 —
+   * 클라이언트는 404 를 받으면 코드로 그린 그림으로 대체한다(그게 정상 동작이다).
+   *
+   * /api/ 아래에 두는 이유: nginx 가 이미 /api/ 를 프록시하고 있어 배포 설정을
+   * 건드릴 필요가 없고, 개발 서버에서도 vite 프록시로 그대로 동작한다.
+   */
+  app.get<{ Params: { id: string } }>('/api/sprite/:id', async (req, reply) => {
+    const id = req.params.id;
+    // 경로 조작 차단. 원형 id 는 arc_xxx / wpn_xxx 형태뿐이다
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) {
+      return reply.code(400).send({ error: { code: 'BAD_ID', messageKo: '잘못된 요청입니다.' } });
+    }
+    if (!spriteExists(id)) {
+      return reply.code(404).send({ error: { code: 'NO_SPRITE', messageKo: '그림이 없습니다.' } });
+    }
+    return (
+      reply
+        .type('image/png')
+        // 원형당 그림은 한 번 만들어지면 바뀌지 않는다
+        .header('Cache-Control', 'public, max-age=31536000, immutable')
+        .send(createReadStream(spritePath(id)))
+    );
   });
 
   /**

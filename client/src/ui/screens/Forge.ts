@@ -529,6 +529,19 @@ function lossTableHtml(outcome: ForgeOutcome): string {
   );
 }
 
+/**
+ * 벼려낸 물건의 그림. 서버가 이미지 모델로 원형마다 한 장씩 만든다.
+ *
+ * 없을 수 있다 — 레이트 리밋에 걸렸거나 토큰이 없거나 아직 만드는 중일 수 있다.
+ * 그래서 404 면 스스로 사라지고, 화면은 이름·등급·각인만으로도 완성되게 둔다.
+ * 그림이 없다고 결과 화면이 깨지면 안 된다.
+ */
+function spriteHtml(a: Archetype): string {
+  return `<img class="forge-sprite" alt="${escapeHtml(`${a.name} 스프라이트`)}"
+    src="/api/sprite/${encodeURIComponent(a.id)}"
+    onerror="this.remove()" />`;
+}
+
 function successHtml(res: ForgeResponse): string {
   const a = res.archetype;
   const inst = res.instance;
@@ -547,6 +560,7 @@ function successHtml(res: ForgeResponse): string {
   const body = `
     <div class="u-col u-center" style="align-items:center;gap:var(--s-3)">
       ${banner}
+      ${spriteHtml(a)}
       <div class="forge-result" style="${tierVars(inst.tier)}">${escapeHtml(a.name)}</div>
       <div class="u-row" style="justify-content:center">
         ${tierBadge(inst.tier)}

@@ -163,8 +163,11 @@ export function rollStats(tier: Tier, seed: string): Stats {
 
   const out: Stats = { ...ZERO_STATS };
   picked.forEach((k, i) => {
-    const share = ((weights[i] as number) / sum) * budget;
-    out[k] = Math.round((share / POINT_VALUE[k]) * 10) / 10;
+    const share = ((weights[i] as number) / sum) * budget; // 이 스탯이 가져갈 "포인트"
+    // statsToPoints 는 value / POINT_VALUE 로 점수를 낸다. 되돌리려면 **곱해야** 한다.
+    // 나누면 crit(POINT_VALUE 0.125) 같은 항목이 예산을 64배 잡아먹고,
+    // clampToBudget 이 전체를 짓눌러 rare 무기 ATK 가 0.5 로 나온다. 실제로 그랬다.
+    out[k] = Math.round(share * POINT_VALUE[k] * 10) / 10;
   });
   return clampToBudget(out, tier);
 }

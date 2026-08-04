@@ -20,14 +20,17 @@
     "test": "vitest run",
     "db:init": "tsx tools/seedDb.ts",
     "prebake": "tsx tools/prebake.ts",
+    "llm:check": "tsx tools/llmCheck.ts",
     "verify:sprites": "tsx tools/verifySprites.ts",
     "test:e2e": "playwright test",
-    "test:e2e:ui": "playwright test --ui"
+    "test:e2e:ui": "playwright test --ui",
+    "sim:calibrate": "tsx tools/simCalibrate.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": ">=0.30.0",
     "dotenv": "^16.4.0",
     "fastify": "^5.0.0",
+    "openai": "^7.4.0",
     "phaser": "^3.80.0"
   },
   "devDependencies": {

@@ -11,7 +11,7 @@
  *   있어도 임자는 없고, 실제로 그 조합을 처음 넣은 사람이 최초 제작자가 된다.
  *   (GDD §10.1 · forgeService.fromCache 의 claimFirstMaker)
  *
- * ⚠️ ANTHROPIC_API_KEY 가 필요하다. 없으면 --dry 로 굽을 목록만 확인한다.
+ * ⚠️ OPENAI_API_KEY 가 필요하다. 없으면 --dry 로 굽을 목록만 확인한다.
  */
 
 import 'dotenv/config';
@@ -77,7 +77,7 @@ for (const c of combos()) {
 console.log(`베이스 ${bases.length} · 재료 ${mats.length} → 구울 조합 ${planned.length}건`);
 
 if (dry || !llmEnabled()) {
-  if (!dry) console.error('\n⚠️ ANTHROPIC_API_KEY 가 없다. 목록만 출력한다.');
+  if (!dry) console.error('\n⚠️ OPENAI_API_KEY 가 없다. 목록만 출력한다.');
   for (const c of planned.slice(0, 20)) {
     console.log(`  ${c.map((id) => findArchetype(id)?.name ?? id).join(' + ')}`);
   }

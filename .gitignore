@@ -41,3 +41,6 @@ Thumbs.db
 test-results/
 playwright-report/
 tests/report.json
+
+# 화면 캡처 (눈으로 보려고 만든 것)
+tests/shots/

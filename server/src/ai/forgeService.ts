@@ -42,6 +42,7 @@ import {
 } from '../db/forgeQueries';
 import { ForgeRefusal, ForgeUnavailable, callForge, llmEnabled } from './client';
 import { buildUserPrompt } from './prompt';
+import { ensureSpriteBackground } from './sprite';
 import { rollStats, verify } from './verify';
 
 export class ForgeBadRequest extends Error {
@@ -240,6 +241,10 @@ export async function forge(req: ForgeRequest, nick: string): Promise<ForgeRespo
   });
   addToCodex(nick, arc.id);
   addMilestonePoints(nick, ROYALTY_ON_DROP);
+
+  // 그림은 조합을 붙잡지 않는다. 연출 2.9초 동안 만들어지면 결과 화면에 뜨고,
+  // 못 만들면 코드로 그린 것으로 대체된다 — 어느 쪽이든 조합은 성공이다
+  ensureSpriteBackground(arc);
 
   return withDestroy(
     {
