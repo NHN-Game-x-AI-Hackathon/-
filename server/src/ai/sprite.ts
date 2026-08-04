@@ -41,11 +41,18 @@ export function imagesEnabled(): boolean {
 
 // ── 프롬프트 ───────────────────────────────────
 
-const KIND_KO: Record<string, string> = {
+const WEAPON_EN: Record<string, string> = {
   sword: 'straight one-handed sword',
   greatsword: 'huge two-handed greatsword',
   dagger: 'short dagger',
   spear: 'long spear',
+};
+
+/** 방어구는 부위까지 말해야 한다. "piece of armor" 로만 주면 흉갑만 그린다 */
+const ARMOR_EN: Record<string, string> = {
+  helm: 'medieval helmet, headgear only',
+  chest: 'chest plate armor, breastplate only',
+  legs: 'leg armor greaves, boots and shin guards only',
 };
 
 /**
@@ -55,20 +62,22 @@ const KIND_KO: Record<string, string> = {
 function buildPrompt(a: Archetype): string {
   const kind =
     a.kind === 'armor'
-      ? 'piece of armor'
-      : (KIND_KO[(a.weaponClass ?? 'sword') as WeaponClass] ?? 'sword');
+      ? (ARMOR_EN[a.armorSlot ?? 'chest'] ?? 'chest plate armor')
+      : (WEAPON_EN[(a.weaponClass ?? 'sword') as WeaponClass] ?? 'sword');
 
-  // 개수 지시를 맨 앞에 두고 한 번 더 반복한다. "single centered object" 를 뒤쪽에
-  // 한 번만 적었더니 검이 두 자루 나왔다 — 이 모델은 앞쪽 토큰을 더 세게 따른다.
+  // 개수 지시를 맨 앞에 두고 여러 번 반복한다. 뒤쪽에 한 번만 적었더니 검이 두 자루,
+  // 단검은 교차된 한 쌍으로 나왔다 — 아이콘 관습이라 모델이 쉽게 빠진다.
+  // 이 모델은 앞쪽 토큰을 더 세게 따르므로 개수를 문장 맨 앞에 세 번 박는다.
   return [
-    `one single ${kind}, exactly one item, solo, isolated`,
+    `ONE ${kind}`,
+    `a single lone ${kind} by itself`,
+    'exactly 1 object, count: one, not two, not crossed, not a pair',
     'pixel art sprite',
     'chunky low-resolution pixels, 32x32 style upscaled, nearest neighbor, no anti-aliasing',
     '16-bit SNES JRPG inventory icon',
     // 게임의 토큰 색과 맞춘다 — tokens.css 의 ember / brass / pit
     'strict limited palette: dark charcoal, rusted brown, ember orange, brass gold, bone white',
-    'pure black background, centered, whole item visible, vertical orientation',
-    'only one object in frame, no duplicates, no pair, no set',
+    'pure black background, centered, whole item visible',
     'no text, no letters, no watermark, no border, no frame, no hands, no character',
   ].join(', ');
 }

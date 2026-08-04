@@ -26,6 +26,8 @@ import {
 import type { LlmForgeOutput } from './schema';
 
 const VALID_CATEGORIES: readonly WeaponClass[] = ['sword', 'greatsword', 'dagger'];
+/** 방어구 카테고리. 실제 부위는 서버가 투입물에서 정하므로 값 자체는 쓰이지 않는다 */
+const ARMOR_CATEGORIES: readonly string[] = ['helm', 'chest', 'legs'];
 const TRIGGERS: readonly Trigger[] = [
   'on_hit',
   'on_crit',
@@ -182,8 +184,11 @@ export function verify(raw: LlmForgeOutput, seed: string): VerifyResult {
     return { ok: false, reasonKo: sanitizeReason(raw.reason_ko) };
   }
 
-  // 1. 카테고리 — 스키마가 이미 막지만 이중 방어
-  const weaponClass = VALID_CATEGORIES.find((c) => c === raw.category);
+  // 1. 카테고리 — 스키마가 이미 막지만 이중 방어.
+  //    방어구 값(helm/chest/legs)도 허용한다. 실제 부위는 서버가 투입물에서 정하므로
+  //    여기서는 "열거값 안에 있는가"만 본다. weaponClass 는 무기일 때만 쓰인다.
+  const isArmorCategory = ARMOR_CATEGORIES.some((c) => c === raw.category);
+  const weaponClass = isArmorCategory ? 'sword' : VALID_CATEGORIES.find((c) => c === raw.category);
   if (!weaponClass) return { ok: false, reasonKo: '대장장이가 형태를 잡지 못했다.' };
 
   // 2. 이름

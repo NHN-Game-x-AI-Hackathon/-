@@ -91,10 +91,22 @@ export function existingArchetypeIds(ids: readonly string[]): Set<string> {
 }
 
 /** map 모드에서 LLM 에게 보여줄 후보. 너무 많으면 토큰이 터지므로 상한을 둔다 */
-export function archetypeNames(limit = 60): string[] {
+/**
+ * map 모드에서 LLM 에게 보여줄 후보.
+ *
+ * ⚠ 투입한 것들은 반드시 뺀다. 안 그러면 "아홉 매듭 도 + 별 부스러기" 를 넣었을 때
+ *   후보에 아홉 매듭 도가 그대로 있어서 그걸 고르고, 플레이어는 재료를 태우고
+ *   **넣은 것과 똑같은 것**을 돌려받는다. 실제로 그렇게 나왔다.
+ */
+export function archetypeNames(excludeIds: readonly string[] = [], limit = 60): string[] {
+  const marks = excludeIds.map(() => '?').join(',');
+  const sql =
+    excludeIds.length > 0
+      ? `SELECT name FROM archetypes WHERE kind != ? AND id NOT IN (${marks}) ORDER BY created_at LIMIT ?`
+      : 'SELECT name FROM archetypes WHERE kind != ? ORDER BY created_at LIMIT ?';
   const rows = getDb()
-    .prepare('SELECT name FROM archetypes WHERE kind != ? ORDER BY created_at LIMIT ?')
-    .all('material', limit) as Array<{ name: string }>;
+    .prepare(sql)
+    .all('material', ...excludeIds, limit) as Array<{ name: string }>;
   return rows.map((r) => r.name);
 }
 

@@ -24,8 +24,10 @@ export const FORGE_PROMPT = `
    - 예: 단검 + 거대한 바위 → "바위는 단검을 벼릴 재료가 아니다."
    - 재료가 초라해도 의미만 통하면 valid다. 품질이 낮을 뿐이다.
 3. **category는 아래 목록에서만 고른다. 목록 밖은 절대 안 된다.**
-   sword(한손검) / greatsword(대검) / dagger(단검)
-   - 투입된 베이스 장비가 무기면 결과도 무기다. 방어구면 결과도 방어구다.
+   무기  — sword(한손검) / greatsword(대검) / dagger(단검)
+   방어구 — helm(투구) / chest(갑옷) / legs(각반·부츠)
+   - 투입된 베이스 장비가 무기면 결과도 무기, 방어구면 결과도 같은 부위의 방어구다.
+   - '결과 형태'가 주어지면 그 형태에 맞는 category를 고르고, 이름도 그 형태로 짓는다.
 4. **이름(result_name)은 한국어로 4~12자.** 짧고 인상적으로.
    - 좋음: "서리 물린 강철검", "톱니 서린 단검"
    - 나쁨: "강화된 검", "새로운 무기", "레벨 2 검"  ← 밋밋하면 게임의 매력이 죽는다
@@ -68,8 +70,14 @@ export function buildUserPrompt(
   names: string[],
   mode: 'create' | 'map',
   codex?: readonly string[],
+  /**
+   * 결과가 될 형태. 서버가 투입한 베이스에서 결정한다.
+   * 이걸 안 알려주면 각반을 넣었는데 "가죽 장갑" 이라는 이름이 나온다. 실제로 그랬다.
+   */
+  shape?: string,
 ): string {
   const lines = [`투입: ${names.join(', ')}`, `mode=${mode}`];
+  if (shape !== undefined) lines.push(`결과 형태: ${shape} — 이름은 이 형태와 맞아야 한다`);
   // 도감 전체를 넣으면 토큰이 폭발한다. map 모드에서 고를 후보만 준다
   if (mode === 'map' && codex && codex.length > 0) {
     lines.push(`기존 도감: ${codex.slice(0, 60).join(', ')}`);

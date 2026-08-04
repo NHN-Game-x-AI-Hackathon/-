@@ -27,7 +27,14 @@ export const FORGE_SCHEMA = {
     verdict: { type: 'string', enum: ['valid', 'nonsense'] },
     reason_ko: { type: 'string' },
     result_name: { type: 'string' },
-    category: { type: 'string', enum: ['sword', 'greatsword', 'dagger'] },
+    // ⚠ 방어구 값(helm/chest/legs)이 빠져 있었다. 그래서 투구를 넣으면 LLM 이
+    //   "결과 카테고리 목록에 투구가 없다" 며 정직하게 거부했고, 방어구 조합이
+    //   통째로 불성립이 됐다. 실제 형태는 서버가 투입물에서 정하지만,
+    //   모델이 고를 값이 없으면 답 자체를 못 낸다.
+    category: {
+      type: 'string',
+      enum: ['sword', 'greatsword', 'dagger', 'helm', 'chest', 'legs'],
+    },
     tier_hint: { type: 'string', enum: ['common', 'rare', 'epic', 'unique', 'legendary'] },
     flavor_ko: { type: 'string' },
     options: {
@@ -105,7 +112,7 @@ export interface LlmForgeOutput {
   verdict: 'valid' | 'nonsense';
   reason_ko: string;
   result_name: string;
-  category: 'sword' | 'greatsword' | 'dagger';
+  category: 'sword' | 'greatsword' | 'dagger' | 'helm' | 'chest' | 'legs';
   tier_hint: 'common' | 'rare' | 'epic' | 'unique' | 'legendary';
   flavor_ko: string;
   options: {

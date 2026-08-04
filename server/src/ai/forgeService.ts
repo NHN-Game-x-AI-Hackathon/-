@@ -98,6 +98,18 @@ function tierRank(t: Tier): number {
   return ['common', 'rare', 'epic', 'unique', 'legendary'].indexOf(t);
 }
 
+const ARMOR_KO: Record<string, string> = {
+  helm: '머리 방어구(투구)',
+  chest: '몸통 방어구(갑옷)',
+  legs: '다리 방어구(각반·부츠)',
+};
+
+/** 결과가 될 형태를 한국어로. 이름과 부위가 어긋나는 것을 막는다 */
+function shapeKo(base: Archetype): string {
+  if (base.kind !== 'armor') return '무기';
+  return ARMOR_KO[base.armorSlot ?? 'chest'] ?? '방어구';
+}
+
 // ── [2] 레시피 키 ───────────────────────────────
 
 /**
@@ -174,7 +186,13 @@ export async function forge(req: ForgeRequest, nick: string): Promise<ForgeRespo
   let raw: Awaited<ReturnType<typeof callForge>>;
   try {
     raw = await callForge(
-      buildUserPrompt(names, mode, mode === 'map' ? archetypeNames() : undefined),
+      // map 후보에서 투입물을 뺀다 — 안 그러면 넣은 것을 그대로 골라 온다
+      buildUserPrompt(
+        names,
+        mode,
+        mode === 'map' ? archetypeNames(v.ids) : undefined,
+        shapeKo(v.baseArchetypes[0] as Archetype),
+      ),
     );
   } catch (e) {
     // 폴백: 어떤 경우에도 게임은 계속 돈다. 캐시에 등재하지 않는다 —
@@ -217,12 +235,21 @@ export async function forge(req: ForgeRequest, nick: string): Promise<ForgeRespo
   const existing = findArchetypeByName(result.name);
   const isNewArchetype = mode === 'create' && existing === null;
 
+  // ★ 형태는 LLM 이 아니라 **투입한 베이스**가 정한다 (GDD §8.2 규칙3).
+  //   출력 스키마에는 sword/greatsword/dagger 밖에 없어서 방어구를 표현할 방법이 없다.
+  //   그런데 kind 를 'weapon' 으로 박아 두는 바람에, 투구를 넣어도 무기가 등록되고
+  //   그림까지 검으로 나왔다. 실제로 「늑골 투구」가 검 스프라이트를 달고 나왔다.
+  //   서버는 무엇이 들어갔는지 이미 알고 있으므로 여기서 결정한다.
+  const shaper = v.baseArchetypes[0] as Archetype;
+  const isArmor = shaper.kind === 'armor';
+
   const arc =
     existing ??
     insertArchetype({
       name: result.name,
-      kind: 'weapon',
-      weaponClass: result.weaponClass,
+      kind: isArmor ? 'armor' : 'weapon',
+      weaponClass: isArmor ? undefined : result.weaponClass,
+      armorSlot: isArmor ? shaper.armorSlot : undefined,
       baseTier: result.tier,
       options: result.options,
       visual: result.visual,
@@ -230,6 +257,26 @@ export async function forge(req: ForgeRequest, nick: string): Promise<ForgeRespo
       firstMaker: nick,
       source: 'runtime',
     });
+
+  // 넣은 것이 그대로 나왔다면 조합이 성립한 것이 아니다.
+  // 재료를 태우고 같은 물건을 돌려받는 것만큼 배신감을 주는 결과가 없다.
+  if (v.ids.includes(arc.id)) {
+    insertRecipe({
+      key,
+      verdict: 'nonsense',
+      resultArchetype: null,
+      reasonKo: '넣은 것과 다른 무엇도 되지 못했다.',
+      source: 'runtime',
+      firstMaker: null,
+    });
+    return {
+      outcome: 'nonsense',
+      isFirstDiscovery: false,
+      isNewArchetype: false,
+      cacheHit: false,
+      reasonKo: '넣은 것과 다른 무엇도 되지 못했다.',
+    };
+  }
 
   insertRecipe({
     key,
