@@ -97,6 +97,19 @@ const GROUND_BAND = 128;
 const PARALLAX_TILE = 256;
 const PLAYER_START_X = 140;
 
+/**
+ * ★ 카메라 배율.
+ *
+ * 1.0 에서는 1280×720 안에 지면이 y=592 에 있어 **화면 위 60% 가 빈 검은색**이었고,
+ * 플레이어는 20px 짜리 점, 몹은 알아볼 수 없는 덩어리였다. 실제로 그렇게 보였다.
+ *
+ * ⚠ 줌을 걸면 setScrollFactor(0) 로 화면에 고정한 것들이 전부 어긋난다.
+ *   그래서 이 씬에는 화면 고정 UI 를 두지 않는다 — 카드·힌트는 카메라의
+ *   worldView 를 기준으로 월드 좌표에 놓는다(placeAtView 참고).
+ *   HUD 는 원래 HTML 오버레이라 줌의 영향을 받지 않는다.
+ */
+const CAM_ZOOM = 1.5;
+
 /** 재료는 장비보다 훨씬 자주 떨어진다 — GDD §4.3 "1-1 클리어 시 재료 5~7개" */
 const MATERIAL_RATE = 0.35;
 const PICKUP_RADIUS = 34;
@@ -255,6 +268,70 @@ function bakeBackdrop(scene: Phaser.Scene): void {
     g.fillRect(0, base - 16, base, 16);
   });
 
+  // 천장 — 무너진 대들보와 종유석. 위에서 눌러 주는 무게가 있어야 "지하"로 읽힌다
+  bake(scene, 'bg-roof', PARALLAX_TILE, PARALLAX_TILE, (g) => {
+    const rnd = seeded(4242);
+    const base = PARALLAX_TILE;
+
+    // ⚠ 1차 시도에서 천장을 배경(#0d0b09)과 거의 같은 #110e0c 로 칠했더니
+    //   화면에 아무것도 안 나타났다. 어두운 배경 위의 어두운 물체는 없는 것과 같다.
+    //   실루엣은 **배경보다 밝게** 잡고, 아래 모서리에 밝은 선을 한 줄 넣어 형태를 낸다.
+    g.fillStyle(0x241d17, 1);
+    g.fillRect(0, 0, base, 74);
+
+    // 대들보 — 가로로 지나가는 구조물. 아래 모서리만 밝다(빛은 아래 화로에서 온다)
+    g.fillStyle(0x2e2822, 1);
+    g.fillRect(0, 62, base, 14);
+    g.fillStyle(0x5a4e3d, 1);
+    g.fillRect(0, 74, base, 2);
+
+    // 늘어진 잔해. 길이를 크게 흔들어야 반복 이음매가 안 보인다
+    for (let x = 0; x < base; x += 11 + Math.floor(rnd() * 12)) {
+      const h = 10 + rnd() * 52;
+      const w = 7 + rnd() * 13;
+      g.fillStyle(rnd() > 0.5 ? 0x241d17 : 0x1b1512, 1);
+      g.fillRect(x, 76, w, h);
+      // 끝단 하이라이트 — 이 1px 이 없으면 그냥 검은 덩어리가 된다
+      g.fillStyle(0x3a322a, 1);
+      g.fillRect(x, 76 + h - 1, w, 1);
+    }
+
+    // 매달린 지지대
+    for (let x = 14; x < base; x += 62) {
+      g.fillStyle(0x2e2822, 1);
+      g.fillRect(x, 62, 9, 34);
+      g.fillStyle(0x120f0d, 1);
+      g.fillRect(x + 7, 62, 2, 34);
+    }
+  });
+
+  // 사슬과 매달린 등 — 세로 리듬을 만든다. 등에만 불을 남긴다
+  bake(scene, 'bg-chain', PARALLAX_TILE, PARALLAX_TILE, (g) => {
+    const rnd = seeded(90210);
+    for (let i = 0; i < 3; i++) {
+      const x = 24 + i * 84 + rnd() * 20;
+      const len = 58 + rnd() * 86;
+      // 사슬은 배경보다 밝아야 한다. 세로 리듬을 만드는 것이 목적이라 안 보이면 의미가 없다
+      g.fillStyle(0x3a322a, 1);
+      for (let y = 0; y < len; y += 8) g.fillRect(x, y, 3, 5);
+
+      // 매달린 화로 — 어두운 상단에서 유일한 광원. 시선이 머물 곳을 하나 만든다
+      g.fillStyle(0x2e2822, 1);
+      g.fillRect(x - 9, len, 21, 13);
+      g.fillStyle(0x5a4e3d, 1);
+      g.fillRect(x - 9, len, 21, 2);
+      g.fillStyle(0xff6a21, 0.9);
+      g.fillRect(x - 6, len + 3, 15, 7);
+      g.fillStyle(0xffa24b, 0.55);
+      g.fillRect(x - 4, len + 4, 11, 4);
+      // 아래로 번지는 빛
+      g.fillStyle(0xff6a21, 0.22);
+      g.fillRect(x - 11, len + 13, 25, 7);
+      g.fillStyle(0xff6a21, 0.1);
+      g.fillRect(x - 14, len + 20, 31, 9);
+    }
+  });
+
   // 지면 — 위 2px 만 밝다. 그 띠 한 줄이 착지 지점을 읽게 해준다
   bake(scene, 'stage-ground', 64, GROUND_BAND, (g) => {
     const rnd = seeded(31337);
@@ -344,6 +421,8 @@ export class StageScene extends Phaser.Scene {
   private drops!: Phaser.Physics.Arcade.Group;
   /** 클리어·완료 순간에만 뜨는 [대장간] 유도 버튼 (체크리스트 D5) */
   private forgePrompt: Phaser.GameObjects.Text | null = null;
+  /** 화면 구석에 상시로 붙는 조작 힌트. 카메라가 움직이므로 매 프레임 다시 놓는다 */
+  private cornerHint: Phaser.GameObjects.Text | null = null;
 
   /** 히트박스 보정을 이미 끝낸 몹 (Mob.ts 는 내 담당이 아니라 여기서 앉힌다) */
   private fitted = new WeakSet<Mob>();
@@ -407,6 +486,8 @@ export class StageScene extends Phaser.Scene {
     this.physics.world.setBounds(0, 0, this.worldW, this.worldH);
     this.cameras.main.setBounds(0, 0, this.worldW, this.worldH);
     this.cameras.main.setBackgroundColor('#0d0b09');
+    // 화면을 가까이 당긴다. 이게 없으면 지면이 화면 아래 18% 에 깔리고 나머지는 공백이다
+    this.cameras.main.setZoom(CAM_ZOOM);
 
     this.buildBackdrop();
     const ground = this.buildGround();
@@ -444,12 +525,32 @@ export class StageScene extends Phaser.Scene {
   }
 
   private buildBackdrop(): void {
+    // 월드 전체를 덮는다. scrollFactor(0) 로 화면에 붙여 두면 줌 배율만큼 어긋나
+    // 가장자리에 배경이 비는 자리가 생긴다. 그라디언트라 시차가 없어도 티가 안 난다.
     this.add
       .image(0, 0, 'bg-sky')
       .setOrigin(0, 0)
-      .setScrollFactor(0)
-      .setDisplaySize(Math.max(this.scale.width, 1920), this.worldH)
+      .setDisplaySize(this.worldW, this.worldH)
       .setDepth(-100);
+
+    // ★ 천장. 여기가 비어 있어서 화면 위쪽 절반이 통째로 검은 공백이었다.
+    //
+    // ⚠ 월드 y=0 에 놓으면 안 된다. 카메라는 월드의 **아래쪽**(지면 근처)을 보고 있어서
+    //   화면 밖으로 밀려난다. 실제로 그렇게 만들었다가 천장이 안 보였다.
+    //   다른 배경층(bg-far/bg-mid)이 그렇듯 지면을 기준으로 앉힌다.
+    this.add
+      .tileSprite(0, this.groundTop - 210, this.worldW, PARALLAX_TILE, 'bg-roof')
+      .setOrigin(0, 1)
+      .setScrollFactor(0.28)
+      .setDepth(-95);
+
+    // 늘어진 사슬과 매달린 화로 — 세로 요소가 없으면 화면이 가로줄만 남아 납작해진다.
+    // 어두운 상단의 유일한 광원이기도 하다.
+    this.add
+      .tileSprite(0, this.groundTop - 120, this.worldW, PARALLAX_TILE, 'bg-chain')
+      .setOrigin(0, 1)
+      .setScrollFactor(0.62)
+      .setDepth(-40);
 
     this.add
       .tileSprite(0, this.groundTop + 18, this.worldW, PARALLAX_TILE, 'bg-far')
@@ -516,20 +617,34 @@ export class StageScene extends Phaser.Scene {
     });
   }
 
+  /**
+   * 카메라가 지금 보고 있는 영역 기준 위치를 월드 좌표로 준다.
+   *
+   * 줌을 건 뒤로 setScrollFactor(0) + 화면 좌표 조합은 쓸 수 없다 —
+   * 배율만큼 커지고 위치도 어긋난다. 대신 "보이는 영역의 몇 %" 로 잡는다.
+   * @param fx 0=왼쪽 1=오른쪽 · @param fy 0=위 1=아래
+   */
+  private viewPoint(fx: number, fy: number): { x: number; y: number } {
+    const v = this.cameras.main.worldView;
+    return { x: v.x + v.width * fx, y: v.y + v.height * fy };
+  }
+
+  /** 카메라를 따라 구석 힌트를 다시 붙인다. 안 하면 걸어갈 때 뒤로 밀려난다 */
+  private pinCornerHint(): void {
+    if (!this.cornerHint) return;
+    const p = this.viewPoint(0.985, 0.985);
+    this.cornerHint.setPosition(p.x, p.y);
+  }
+
   private showControlHint(): void {
+    const p = this.viewPoint(0.5, 0.94);
     const t = this.add
-      .text(
-        this.scale.width / 2,
-        this.scale.height - 46,
-        '← → 이동   Space 점프   J 공격   K 대시   I 인벤토리   F 대장간',
-        {
-          fontFamily: 'system-ui, "Malgun Gothic", sans-serif',
-          fontSize: '14px',
-          color: '#9a8e79',
-        },
-      )
+      .text(p.x, p.y, '← → 이동   Space 점프   J 공격   K 대시   I 인벤   F 대장간', {
+        fontFamily: 'system-ui, "Malgun Gothic", sans-serif',
+        fontSize: '13px',
+        color: '#9a8e79',
+      })
       .setOrigin(0.5, 1)
-      .setScrollFactor(0)
       .setDepth(260);
     this.tweens.add({
       targets: t,
@@ -541,16 +656,17 @@ export class StageScene extends Phaser.Scene {
 
     // 위 줄은 6초 뒤 사라진다. 대장간은 로비에만 있는 줄 알면 코어 루프가 끊기므로
     // 이 두 글자만 구석에 상시로 남긴다.
-    this.add
-      .text(this.scale.width - 14, this.scale.height - 12, 'I 인벤 · F 대장간', {
+    // 카메라가 따라다니므로 매 프레임 위치를 다시 잡는다(update 의 pinCornerHint).
+    const c = this.viewPoint(0.985, 0.985);
+    this.cornerHint = this.add
+      .text(c.x, c.y, 'I 인벤 · F 대장간', {
         fontFamily: 'system-ui, "Malgun Gothic", sans-serif',
-        fontSize: '13px',
+        fontSize: '12px',
         color: '#9a8e79',
       })
       .setOrigin(1, 1)
-      .setScrollFactor(0)
       .setDepth(255)
-      .setAlpha(0.7);
+      .setAlpha(0.6);
   }
 
   // ── 이벤트 배선 ──────────────────────────────
@@ -603,7 +719,7 @@ export class StageScene extends Phaser.Scene {
     hud.notify('구역 정리 완료 — F 로 대장간, 오른쪽 끝 문으로 다음 구역 (Enter)');
     this.banner('구역 정리 완료');
     // GDD §3: 클리어 다음 칸은 다음 스테이지가 아니라 대장간이다
-    this.showForgePrompt(this.scale.height * 0.44);
+    this.showForgePrompt(this.viewPoint(0.5, 0.44).y);
   };
 
   private bindEvents(): void {
@@ -714,7 +830,7 @@ export class StageScene extends Phaser.Scene {
   private showForgePrompt(y: number): void {
     this.forgePrompt?.destroy();
     const t = this.add
-      .text(this.scale.width / 2, y, '⚒  대장간에서 벼린다  (F)', {
+      .text(this.viewPoint(0.5, 0).x, y, '⚒  대장간에서 벼린다  (F)', {
         fontFamily: 'system-ui, "Malgun Gothic", sans-serif',
         fontSize: '17px',
         color: '#f0c86a',
@@ -722,7 +838,6 @@ export class StageScene extends Phaser.Scene {
         padding: { x: 18, y: 10 },
       })
       .setOrigin(0.5)
-      .setScrollFactor(0)
       .setDepth(302);
 
     t.setInteractive({ useHandCursor: true });
@@ -1040,7 +1155,7 @@ export class StageScene extends Phaser.Scene {
         '',
         'ESC — 로비로',
       ]);
-      this.showForgePrompt(this.scale.height / 2 + 78);
+      this.showForgePrompt(this.viewPoint(0.5, 0.5).y + 78);
     }
   }
 
@@ -1050,10 +1165,14 @@ export class StageScene extends Phaser.Scene {
    * 요소마다 직접 scrollFactor 0 을 건다.
    */
   private showCard(title: string, lines: string[]): void {
-    const cx = this.scale.width / 2;
-    const cy = this.scale.height / 2;
+    // 카메라가 보고 있는 영역의 한가운데. 화면 좌표 + scrollFactor(0) 을 쓰면
+    // 줌 배율만큼 카드가 커지고 위치도 어긋난다.
+    // 이 카드는 사망·클리어 순간에만 뜨고 그때 카메라는 멈춰 있으므로 월드 좌표로 충분하다.
+    const c = this.viewPoint(0.5, 0.5);
+    const cx = c.x;
+    const cy = c.y;
 
-    const g = this.add.graphics().setScrollFactor(0).setDepth(300);
+    const g = this.add.graphics().setDepth(300);
     g.fillStyle(0x0b0a08, 0.95);
     g.fillRoundedRect(cx - 250, cy - 110, 500, 220, 12);
     g.lineStyle(2, 0x5a4e3d, 1);
@@ -1066,7 +1185,6 @@ export class StageScene extends Phaser.Scene {
         color: '#f0c86a',
       })
       .setOrigin(0.5)
-      .setScrollFactor(0)
       .setDepth(301);
 
     this.add
@@ -1078,19 +1196,17 @@ export class StageScene extends Phaser.Scene {
         lineSpacing: 7,
       })
       .setOrigin(0.5)
-      .setScrollFactor(0)
       .setDepth(301);
   }
 
   private banner(text: string): void {
     const t = this.add
-      .text(this.scale.width / 2, this.scale.height * 0.3, text, {
+      .text(this.viewPoint(0.5, 0.28).x, this.viewPoint(0.5, 0.28).y, text, {
         fontFamily: 'system-ui, "Malgun Gothic", sans-serif',
-        fontSize: '34px',
+        fontSize: '30px',
         color: '#f0c86a',
       })
       .setOrigin(0.5)
-      .setScrollFactor(0)
       .setDepth(280)
       .setAlpha(0);
     this.tweens.add({
@@ -1139,6 +1255,7 @@ export class StageScene extends Phaser.Scene {
 
   update(time: number, delta: number): void {
     this.fx.update(time, delta);
+    this.pinCornerHint();
 
     if (this.mode !== 'play') {
       if (this.mode === 'dead' && Phaser.Input.Keyboard.JustDown(this.keys.R)) this.retry();
