@@ -218,9 +218,38 @@ export class MobSpawner implements MobWorld {
     return top;
   }
 
-  private makeMob(kind: MobKind, x: number, y: number): Mob {
-    const mob = new Mob(this.scene, x, y, kind, this, this.hpMul, this.atkMul);
+  /**
+   * @param footY 몹의 **발**이 놓일 y. 스프라이트 중심이 아니다.
+   *
+   * ★ 스프라이트마다 물리 바디의 위치가 다르다. 원형 바디를 스프라이트 안에
+   *   앉히면서 오프셋이 생기는데, 그 값이 스프라이트 높이에 따라 달라진다.
+   *     슬라임  46×34 → 오프셋 y 8
+   *     돌진충  56×32 → 오프셋 y 4
+   *     사수    34×56 → 오프셋 y 30   ← 세로로 긴 스프라이트
+   *
+   *   전에는 `groundTop - radius - 6` 으로 스프라이트 중심을 잡았다. 바디가
+   *   정중앙에 있다는 가정인데, 사수는 아니어서 **지면 속에 8px 박힌 채로 태어났다.**
+   *   아케이드 물리는 정적 바디에 박힌 동적 바디를 밖으로 밀어내다가 아래로
+   *   빼내 버리고, 사수는 월드 바닥까지 가라앉아 근접으로 절대 닿지 않았다.
+   *   (스테이지 2 사수 6마리 전원이 그 상태였다)
+   *
+   *   그래서 만든 뒤 실제 바디 바닥을 재서 발을 지면에 맞춘다. 스프라이트가
+   *   어떻게 생겼든 상관없어진다.
+   */
+  private makeMob(kind: MobKind, x: number, footY: number): Mob {
+    const mob = new Mob(this.scene, x, footY, kind, this, this.hpMul, this.atkMul);
     this.group.add(mob);
+
+    const b = mob.body as Phaser.Physics.Arcade.Body | null;
+    if (b) {
+      // ⚠ body.bottom 은 생성 직후엔 아직 갱신되지 않았다(다음 물리 스텝에서 계산된다).
+      //   그걸 읽어서 보정했다가 전 몹이 월드 밖으로 튀어나갔다.
+      //   대신 생성자에서 이미 확정된 값(offset·height)으로 직접 계산한다.
+      //     바디바닥 = (스프라이트상단 + offset.y) + body.height
+      //     스프라이트상단 = y - height * originY
+      mob.y = footY + mob.height * mob.originY - b.offset.y - b.height;
+      b.reset(mob.x, mob.y);
+    }
     return mob;
   }
 
@@ -286,8 +315,7 @@ export class MobSpawner implements MobWorld {
       if (this.alive >= CONCURRENT_CAP) break;
       if (next.x > player.x + ACTIVATE_AHEAD) break;
       this.pending.shift();
-      const spec = MOB_SPEC[next.kind];
-      this.makeMob(next.kind, next.x, this.groundTop - spec.radius - 6);
+      this.makeMob(next.kind, next.x, this.groundTop);
     }
   }
 
@@ -377,9 +405,8 @@ export class MobSpawner implements MobWorld {
   summon(kind: MobKind, x: number, y: number): void {
     if (this.alive >= CONCURRENT_CAP + 6) return; // 소환사 방치의 대가에도 상한은 필요하다
     const bounds = this.scene.physics.world.bounds;
-    const spec = MOB_SPEC[kind];
     const sx = Phaser.Math.Clamp(x, bounds.x + 20, bounds.right - 20);
-    const mob = this.makeMob(kind, sx, Math.min(y, this.groundTop - spec.radius - 6));
+    const mob = this.makeMob(kind, sx, Math.min(y, this.groundTop));
     mob.summoned = true;
     this.scene.events.emit('mob-summoned', { kind, x: sx, y: mob.y });
   }
