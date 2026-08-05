@@ -187,7 +187,45 @@ export interface ForgeRequest {
   forgeCount: number;
 }
 
-export type ForgeOutcome = 'success' | 'nonsense' | 'destroyed';
+/**
+ * 벼리기 결과 (260805 결정 반영).
+ * - success   벼려냄
+ * - nonsense  조합이 성립하지 않음 (LLM 판정 또는 캐시)
+ * - destroyed 파괴 — 베이스까지 잃음
+ * - failed    ★ 확률 게이트 탈락. 조합의 성립 여부를 **드러내지 않는다** —
+ *             물음표(미발견 조합)의 긴장은 실패가 정보를 흘리지 않아야 유지된다
+ */
+export type ForgeOutcome = 'success' | 'nonsense' | 'destroyed' | 'failed';
+
+// ── 발견 상태 (260805 결정 1·7·8·9) ─────────────
+// 발견은 유저별, 최초 발견은 전역. 같은 조합이라도 보는 사람에 따라 상태가 다르다.
+
+/**
+ * 이 조합에 대한 **나의** 발견 상태.
+ * - rediscover     내가 이미 발견한 조합 — 재제작, 성공 확정
+ * - discover       남이 최초 발견했고 나는 처음 — 결과·각인·확률이 보인다
+ * - first          아무도 발견하지 못한 조합 — 물음표. 프리베이크되어 있어도
+ *                  임자가 없으면 이 상태다 (미리 구웠다는 사실을 드러내지 않는다)
+ * - nonsense_known 내가 이미 "성립하지 않음"을 확인한 조합
+ */
+export type ForgeDiscoveryState = 'rediscover' | 'discover' | 'first' | 'nonsense_known';
+
+/** POST /api/forge/preview — 재료를 올려놓은 상태에서 결과를 미리 본다 (결정 8·9) */
+export interface ForgePreviewResponse {
+  state: ForgeDiscoveryState;
+  /** 0..1 — 주문서·온보딩 보정이 반영된 성공 확률. **서버 계정 기준** */
+  probability: number;
+  /**
+   * 온보딩 보정(첫 3회 확정)이 걸려 있는가 — 서버의 평생 forge_count 기준.
+   * 클라이언트가 주문서 토글 시 확률을 로컬 재계산할 때 이 플래그를 쓴다.
+   * 클라의 런 단위 카운터는 신뢰 대상이 아니다.
+   */
+  onboarding: boolean;
+  /** rediscover·discover 일 때만. 벼렸을 때 나올 원형 */
+  result?: Archetype;
+  /** nonsense_known 일 때의 사유 */
+  reasonKo?: string;
+}
 
 export interface SimReport {
   runs: number;
@@ -201,6 +239,11 @@ export interface SimReport {
 
 export interface ForgeResponse {
   outcome: ForgeOutcome;
+  /**
+   * 서버/LLM 장애로 판정 자체가 일어나지 않았다 — 클라이언트는 **아무것도 소모하지
+   * 않는다.** 인프라 장애로 플레이어의 재료가 증발하면 안 된다.
+   */
+  transient?: boolean;
   /** 내가 최초 제작자가 되었는가 */
   isFirstDiscovery: boolean;
   /** 원형 자체가 새로 생겼는가 */

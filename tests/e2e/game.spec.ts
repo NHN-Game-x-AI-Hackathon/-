@@ -373,6 +373,43 @@ test.describe('UX. 슬롯 파고들기 · 착용품 보호', () => {
     expect(after, '착용 중인 장비가 대장간에 들어갔다').toBe(before);
   });
 
+  test('[U4] 확인 단계에 결과 미리보기가 뜬다 — 미발견 조합은 물음표', async ({ page }) => {
+    await enterGame(page, '미리보기');
+    await page.keyboard.press('f');
+    await page.waitForTimeout(1000);
+
+    // 기본검 해제 후 투입 + 재료 하나
+    await page.evaluate(() =>
+      document.querySelector<HTMLElement>('[data-act="unequip-base"]')?.click(),
+    );
+    await page.waitForTimeout(500);
+    await page.evaluate(() => {
+      const c = [...document.querySelectorAll<HTMLElement>('#forge-picker .cell[data-uid]')];
+      c[1]?.click();
+    });
+    await page.waitForTimeout(400);
+    await page.evaluate(() => document.querySelector<HTMLElement>('#forge-next')?.click());
+    // 미리보기 fetch 대기
+    await page.waitForTimeout(2000);
+
+    const pv = await page.evaluate(() => {
+      const root = document.getElementById('ui-overlay');
+      const box = root?.querySelector('#forge-preview');
+      const txt = box?.textContent ?? '';
+      return {
+        exists: !!box,
+        hasCard: !!box?.querySelector('.fpv'),
+        text: txt.replace(/\s+/g, ' ').slice(0, 160),
+        hasProbability: /확률/.test(txt),
+      };
+    });
+    console.log('미리보기:', JSON.stringify(pv));
+    expect(pv.exists, '#forge-preview 영역이 없다').toBe(true);
+    expect(pv.hasProbability, '확률 표시가 없다').toBe(true);
+    // 서버가 살아 있으면 카드(fpv)가, 죽었으면 폴백 문구가 뜬다 — 어느 쪽이든 빈 화면은 아니어야 한다
+    expect(pv.text.length, '미리보기 영역이 비어 있다').toBeGreaterThan(10);
+  });
+
   test('[U3] 막다른 길이 없다 — 넣을 베이스가 착용품뿐이면 해제 경로가 보인다', async ({
     page,
   }) => {

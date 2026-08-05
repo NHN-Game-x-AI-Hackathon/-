@@ -21,8 +21,10 @@ import {
   DESTROY_PER_EXTRA_ITEM,
   DESTROY_TIER_MOD,
   DISCOVERY_RATE,
+  FORGE_PER_ITEM_CAP,
   FORGE_SCROLL_SLOTS,
   FORGE_SLOTS,
+  FORGE_SUCCESS,
   INVENTORY_SIZE,
   ONBOARDING_FORGE_COUNT,
   SCROLL_COST,
@@ -33,7 +35,9 @@ import {
 } from '@shared/constants';
 import type {
   Archetype,
+  ForgeDiscoveryState,
   ForgeOutcome,
+  ForgePreviewResponse,
   ForgeRequest,
   ForgeResponse,
   ItemInstance,
@@ -66,7 +70,13 @@ import {
   tierBadge,
   toast,
 } from '../components';
-import { MOCK_ITEMS, MOCK_NICK, MOCK_SIM_CURVE, findArchetype } from '../mockData';
+import {
+  MOCK_ITEMS,
+  MOCK_NICK,
+  MOCK_SIM_CURVE,
+  MOCK_STACK_COUNT,
+  findArchetype,
+} from '../mockData';
 
 // ── 연출 타이밍 ────────────────────────────────
 // 막1은 실제 응답이 늦으면 그만큼 길어진다(= 진짜 대기). 최소 길이만 보장한다.
@@ -89,13 +99,18 @@ const SIM_MAX_Y = 2;
 
 // ── 공개 타입 ──────────────────────────────────
 
-/** 심사 영상 촬영용 강제 결과. 서버가 스텁이라 이게 없으면 nonsense 만 보게 된다 */
-export type DemoOutcome = 'success' | 'discovery' | 'nonsense' | 'destroyed';
+/** 심사 영상 촬영용 강제 결과 */
+export type DemoOutcome = 'success' | 'discovery' | 'nonsense' | 'destroyed' | 'failed';
 
 export interface ForgeScreenOpts {
   /** 각인 "내 것" 판정 기준. 없으면 storage → 목데이터 순으로 떨어진다 */
   nick?: string;
   inventory?: ItemView[];
+  /**
+   * uid 별 보유 개수 (260805 결정 6). 같은 재료 5개는 uid 하나에 개수 5 로 온다.
+   * 없으면 전부 1개로 취급한다.
+   */
+  stackCount?: Record<string, number>;
   slots?: (ItemView | null)[];
   /** 온보딩 보정(§9.4) 판정용. 기본값은 온보딩을 지난 상태 = §8.1 목업 숫자 */
   forgeCount?: number;
@@ -135,6 +150,8 @@ const SCROLL_KINDS: ScrollKind[] = ALL_SCROLL_KINDS.slice(0, FORGE_SCROLL_SLOTS)
 interface State {
   nick: string;
   inv: ItemView[];
+  /** uid → 보유 개수. 없는 uid 는 1개 (결정 6) */
+  counts: Record<string, number>;
   slots: (ItemView | null)[];
   mutate: ScrollId | null;
   protect: boolean;
@@ -142,6 +159,18 @@ interface State {
   phase: Phase;
   query: string;
   result: ForgeResponse | null;
+  /** 확인 단계의 결과 미리보기 (결정 8·9). null = 아직/실패 → 로컬 폴백 표시 */
+  preview: ForgePreviewResponse | null;
+  /** 미리보기 fetch 경합 방지 토큰 */
+  previewSeq: number;
+  /** 미리보기 요청이 실패했는가 — 로딩 문구 대신 폴백 안내를 띄운다 */
+  previewFailed: boolean;
+  /**
+   * 이번 벼림에 실제로 쓴 주문서 — 결과 화면 손실표용.
+   * consume() 이 토글을 리셋한 **뒤에** 결과가 렌더되므로, 리셋 전 값을 여기 붙잡아
+   * 둬야 "주문서: 사용 안 함" 같은 거짓 표시가 안 나온다 (리뷰 적발).
+   */
+  lossScrolls: { mutate: ScrollId | null; protect: boolean };
   demo: DemoOutcome | null;
   demoBar: boolean;
   /** 확률이 방금 바뀌었는가 — 1회 tick 용 */
@@ -161,6 +190,7 @@ function emptySlots(): (ItemView | null)[] {
 const st: State = {
   nick: MOCK_NICK,
   inv: [],
+  counts: {},
   slots: emptySlots(),
   mutate: null,
   protect: false,
@@ -168,6 +198,10 @@ const st: State = {
   phase: 'materials',
   query: '',
   result: null,
+  preview: null,
+  previewSeq: 0,
+  previewFailed: false,
+  lossScrolls: { mutate: null, protect: false },
   demo: null,
   demoBar: false,
   tick: false,
@@ -183,6 +217,21 @@ let bound = false;
 
 function filledItems(): ItemView[] {
   return st.slots.filter((s): s is ItemView => s !== null);
+}
+
+/** 이 uid 를 몇 개 갖고 있나. 스택(재료 ×8)은 uid 하나에 개수만 다르다 */
+function availableCount(uid: string): number {
+  return Math.max(1, st.counts[uid] ?? 1);
+}
+
+/** 이 uid 가 슬롯에 몇 개 올라가 있나 */
+function placedCount(uid: string): number {
+  return st.slots.filter((s) => s !== null && s.instance.uid === uid).length;
+}
+
+/** 같은 원형이 슬롯에 몇 개 올라가 있나 — 결정 6의 5개 상한 판정용 */
+function placedArchetypeCount(archetypeId: string): number {
+  return st.slots.filter((s) => s !== null && s.instance.archetypeId === archetypeId).length;
 }
 
 function hasBase(): boolean {
@@ -210,10 +259,12 @@ function destroyRate(protect: boolean): number {
   const items = filledItems();
   if (items.length === 0) return 0;
   if (protect) return 0;
+  // 서버는 결과 원형의 등급으로 파괴를 굴린다 — 미리보기로 결과를 알면 같은 기준을 쓴다
+  const known = st.preview?.result?.baseTier;
   const raw =
     DESTROY_BASE +
     Math.max(0, items.length - 2) * DESTROY_PER_EXTRA_ITEM +
-    DESTROY_TIER_MOD[topTier(items)];
+    DESTROY_TIER_MOD[known ?? topTier(items)];
   return Math.min(1, Math.max(0, raw));
 }
 
@@ -292,8 +343,182 @@ function probabilityHtml(): string {
   })}`;
 }
 
+// ── 결과 미리보기 (260805 결정 8·9) ─────────────
+// 발견된 조합이면 "벼리면 이것이 나온다"를, 미발견이면 물음표를 보여준다.
+// 물음표는 눈에 띄어야 한다 — 그 긴장이 최초 발견의 가치다.
+
+/** 미리보기 카드가 요구하는 형태로만 감싼다. 소유물이 아니다 */
+function previewItemView(a: Archetype): ItemView {
+  return {
+    instance: {
+      uid: `preview:${a.id}`,
+      archetypeId: a.id,
+      tier: a.baseTier,
+      stats: ZERO_STATS,
+      rolledSeed: '',
+    },
+    archetype: a,
+  };
+}
+
+/**
+ * 표시용 성공 확률 — 서버 gateProbability 의 미러.
+ * 주문서를 끼웠다 뺄 때마다 서버를 다시 부르지 않기 위해 로컬로 계산한다.
+ * 상수(FORGE_SUCCESS)가 shared 라 서버와 어긋날 수 없다.
+ */
+function successRate(
+  state: ForgeDiscoveryState,
+  mutate: ScrollId | null,
+  onboarding: boolean,
+): number {
+  if (state === 'rediscover' || state === 'nonsense_known') return 1;
+  // 온보딩 여부는 서버가 계정 기준으로 판정한 플래그를 쓴다 —
+  // 클라의 런 단위 카운터는 매 런 0 으로 리셋되어 믿을 수 없다
+  if (onboarding) return 1;
+  const table = state === 'discover' ? FORGE_SUCCESS.discover : FORGE_SUCCESS.first;
+  if (mutate === 'mutate2') return table.mutate2;
+  if (mutate === 'mutate1') return table.mutate1;
+  return table.base;
+}
+
+function previewBodyHtml(): string {
+  // 파괴 확률은 결과 등급 기준이다(서버 판정과 동일). 결과를 아는 상태면 그 등급으로 계산 —
+  // 투입 등급으로 계산하면 결과가 상향됐을 때 화면이 약속한 위험보다 실제 위험이 커진다
+  const destroyRow = probabilityRow('파괴 확률', destroyRate(false), destroyRate(st.protect), {
+    betterWhen: 'lower',
+    scrolled: st.protect,
+    tick: st.tick,
+    bar: true,
+  });
+  const onboardingNow = st.preview?.onboarding ?? st.forgeCount < ONBOARDING_FORGE_COUNT;
+  const hint = onboardingNow
+    ? hintLine(`첫 ${ONBOARDING_FORGE_COUNT}회 조합은 성공이 확정됩니다`, 'ok')
+    : hintLine('되돌릴 수 없습니다. 재료는 소모됩니다', 'plain');
+
+  // 데모 모드는 서버를 타지 않으므로 종전 로컬 표시로 폴백
+  if (st.demo !== null) {
+    return section('확률', `${probabilityHtml()}<div style="margin-top:var(--s-2)">${hint}</div>`);
+  }
+
+  const p = st.preview;
+  if (p === null) {
+    const note = st.previewFailed
+      ? `<p class="u-fs-3 u-ink-3">미리보기를 불러오지 못했습니다 — 벼려 보면 알게 됩니다</p>`
+      : `<p class="u-fs-3 u-ink-3">화로가 조합을 살펴봅니다…</p>`;
+    return `${section('결과 미리보기', note)}
+      ${section('확률', `${destroyRow}<div style="margin-top:var(--s-2)">${hint}</div>`)}`;
+  }
+
+  const rate = successRate(p.state, st.mutate, p.onboarding);
+  const successRow = probabilityRow(
+    '벼리기 성공 확률',
+    successRate(p.state, null, p.onboarding),
+    rate,
+    {
+      betterWhen: 'higher',
+      scrolled: st.mutate !== null,
+      tick: st.tick,
+    },
+  );
+
+  let card = '';
+  if (p.state === 'first') {
+    // ★ 물음표 — 캐시에 있어도 임자가 없으면 서버가 결과를 숨긴다 (결정 9)
+    card = section(
+      '결과 미리보기',
+      `<div class="fpv fpv--unknown">
+        <span class="fpv__q" aria-hidden="true">?</span>
+        <div class="u-col" style="gap:2px;min-width:0">
+          <b class="u-fs-5">아직 아무도 벼려낸 적 없는 조합</b>
+          <span class="u-fs-3 u-ink-3">성공하면 당신의 이름이 최초 제작자로 각인됩니다</span>
+        </div>
+      </div>`,
+    );
+  } else if (p.state === 'nonsense_known') {
+    card = section(
+      '결과 미리보기',
+      `<div class="fpv fpv--nonsense">
+        <span class="fpv__q" aria-hidden="true">✕</span>
+        <div class="u-col" style="gap:2px;min-width:0">
+          <b class="u-fs-4">성립하지 않는 조합</b>
+          <span class="u-fs-3 u-ink-3">${escapeHtml(p.reasonKo ?? '이 이름들은 서로 아무 말도 하지 않습니다.')}</span>
+        </div>
+      </div>`,
+    );
+  } else if (p.result) {
+    // 발견된 조합 — 결과와 최초 제작자를 그대로 보여준다 (결정 8)
+    const a = p.result;
+    const mine = a.firstMaker !== null && a.firstMaker === st.nick;
+    card = section(
+      '결과 미리보기 — 벼리면 이것이 나옵니다',
+      `<div class="fpv" style="${tierVars(a.baseTier)}">
+        ${itemCell(previewItemView(a), { viewerNick: st.nick })}
+        <div class="u-col" style="gap:var(--s-1);min-width:0">
+          <b class="u-fs-5" style="color:var(--tier-ink)">${escapeHtml(a.name)}</b>
+          <div class="u-row u-wrap">${tierBadge(a.baseTier)}${chip(kindKo(a))}</div>
+          ${sigilLine(a.firstMaker, a.firstMadeAt, { mine, standalone: true })}
+        </div>
+      </div>
+      ${p.state === 'rediscover' ? hintLine('이미 발견한 조합 — 성공이 확정됩니다', 'ok') : ''}`,
+    );
+  }
+
+  if (p.state === 'nonsense_known') {
+    // "성립하지 않는 조합" 카드 밑에 "성공 확률 100%" 를 붙이면 모순이다 —
+    // 게이트 통과율이지 성공 확률이 아니다. 재료만 잃는다는 사실을 말한다
+    return `${card}${section(
+      '확률',
+      `${hintLine('벼려도 성립하지 않습니다 — 재료만 잃습니다', 'warn')}`,
+    )}`;
+  }
+  return `${card}${section('확률', `${successRow}${destroyRow}<div style="margin-top:var(--s-2)">${hint}</div>`)}`;
+}
+
+function renderPreview(): void {
+  const el = root?.querySelector('#forge-preview');
+  if (el) el.innerHTML = previewBodyHtml();
+}
+
+/** 확인 단계에 들어설 때 한 번 부른다. 주문서 토글은 로컬 미러로 계산하므로 재호출 불필요 */
+function loadPreview(): void {
+  st.preview = null;
+  st.previewFailed = false;
+  if (st.demo !== null) return; // 데모는 서버를 타지 않는다
+
+  const seqAtStart = ++st.previewSeq;
+  api
+    .forgePreview(buildRequest())
+    .then((res) => {
+      if (seqAtStart !== st.previewSeq || st.phase !== 'confirm') return;
+      st.preview = res;
+      renderPreview();
+    })
+    .catch(() => {
+      if (seqAtStart !== st.previewSeq || st.phase !== 'confirm') return;
+      st.previewFailed = true;
+      renderPreview();
+    });
+}
+
+/**
+ * 인벤 셀 하나 — pickerHtml 과 검색(onInput) 경로가 **반드시 같은 규칙**을 쓴다.
+ * 전에는 검색 경로가 별도 로직이라 개수 배지가 사라지고 잔여가 있어도 흐려졌다 (리뷰 적발).
+ */
+function pickerCell(v: ItemView): string {
+  const locked = isGearEquipped(v.instance.uid);
+  // 남은 개수만큼 계속 넣을 수 있다 (결정 6). 다 넣었으면 흐려진다
+  const remaining = availableCount(v.instance.uid) - placedCount(v.instance.uid);
+  return itemCell(v, {
+    dimmed: locked || remaining <= 0,
+    count: availableCount(v.instance.uid) > 1 ? Math.max(0, remaining) : undefined,
+    viewerNick: st.nick,
+    // 잠긴 칸도 누를 수는 있게 둔다 — 눌렀을 때 왜 안 되는지 말해 주는 편이
+    // 아무 반응 없는 것보다 낫다
+    data: locked ? { act: 'pick', locked: '1' } : { act: 'pick' },
+  });
+}
+
 function pickerHtml(): string {
-  const inSlot = new Set(filledItems().map((v) => v.instance.uid));
   const q = st.query.trim();
   const list = q
     ? st.inv.filter((v) => v.archetype.name.includes(q) || kindKo(v.archetype).includes(q))
@@ -310,16 +535,7 @@ function pickerHtml(): string {
 
   const lockedCount = list.filter((v) => isGearEquipped(v.instance.uid)).length;
 
-  const cells = sorted.map((v) => {
-    const locked = isGearEquipped(v.instance.uid);
-    return itemCell(v, {
-      dimmed: locked || inSlot.has(v.instance.uid),
-      viewerNick: st.nick,
-      // 잠긴 칸도 누를 수는 있게 둔다 — 눌렀을 때 왜 안 되는지 말해 주는 편이
-      // 아무 반응 없는 것보다 낫다
-      data: locked ? { act: 'pick', locked: '1' } : { act: 'pick' },
-    });
-  });
+  const cells = sorted.map(pickerCell);
 
   const body = cells.length
     ? itemGrid(cells, { cols: 8 })
@@ -355,6 +571,7 @@ function demoBarHtml(): string {
     { key: 'success', label: '성공' },
     { key: 'discovery', label: '최초 발견' },
     { key: 'nonsense', label: '불성립' },
+    { key: 'failed', label: '실패 (게이트)' },
     { key: 'destroyed', label: '파괴' },
   ];
   const options = opts
@@ -430,11 +647,6 @@ function confirmHtml(): string {
         .join('')}</div>`
     : emptyState('재료가 비었습니다', { hint: '[뒤로] 에서 다시 넣으세요' });
 
-  const hint =
-    st.forgeCount < ONBOARDING_FORGE_COUNT
-      ? hintLine(`첫 ${ONBOARDING_FORGE_COUNT}회 조합은 신규 발견이 확정됩니다`, 'ok')
-      : hintLine('되돌릴 수 없습니다. 재료는 소모됩니다', 'plain');
-
   const body = `
     ${section(`재료 ${items.length}개`, summary)}
     ${section(
@@ -443,7 +655,7 @@ function confirmHtml(): string {
         ${SCROLL_KINDS.map(scrollSlotHtml).join('')}
       </div>`,
     )}
-    ${section('확률', `${probabilityHtml()}<div style="margin-top:var(--s-2)">${hint}</div>`)}
+    <div id="forge-preview">${previewBodyHtml()}</div>
     ${demoBarHtml()}
   `;
 
@@ -551,22 +763,42 @@ function lossRow(key: string, value: string, tone: 'ok' | 'gone' | 'danger'): st
 }
 
 /** §8.3 손실 규칙표를 화면에 그대로 옮긴다. 뭘 잃었는지 안 보여주면 도박이 성립하지 않는다 */
-function lossTableHtml(outcome: ForgeOutcome): string {
+function lossTableHtml(outcome: ForgeOutcome, transient = false): string {
+  // 결과 화면 시점에는 토글이 이미 리셋됐다 — consume 이 캡처해 둔 값을 읽는다
+  const usedScroll = st.lossScrolls.mutate !== null || st.lossScrolls.protect;
+
+  if (transient) {
+    // 판정이 없었다 — 전량 보존
+    return section(
+      '이번 벼림의 손실',
+      `<div class="u-col" style="gap:2px">
+        ${lossRow('베이스 장비', '보존', 'ok')}
+        ${lossRow('재료', '보존 — 판정이 이뤄지지 않았습니다', 'ok')}
+        ${lossRow('주문서', '보존', 'ok')}
+      </div>`,
+    );
+  }
+
+  // failed + 보호 주문서 = 아무것도 잃지 않는다. 주문서가 밥값을 하는 순간이다
+  const protectedFail = outcome === 'failed' && st.lossScrolls.protect;
+
   const base =
     outcome === 'success'
       ? lossRow('베이스 장비', '새 장비로 대체', 'ok')
-      : outcome === 'nonsense'
+      : outcome === 'nonsense' || outcome === 'failed'
         ? lossRow('베이스 장비', '보존', 'ok')
         : lossRow('베이스 장비', '소실', 'danger');
-  const scrolls =
-    st.mutate === null && !st.protect
-      ? lossRow('주문서', '사용 안 함', 'ok')
-      : lossRow('주문서', '소실', 'gone');
+  const materials = protectedFail
+    ? lossRow('재료', '보존 — 보호 주문서', 'ok')
+    : lossRow('재료', '소실', 'gone');
+  const scrolls = !usedScroll
+    ? lossRow('주문서', '사용 안 함', 'ok')
+    : lossRow('주문서', '소실', 'gone');
   return section(
     '이번 벼림의 손실',
     `<div class="u-col" style="gap:2px">
       ${base}
-      ${lossRow('재료', '소실', 'gone')}
+      ${materials}
       ${scrolls}
     </div>`,
   );
@@ -650,6 +882,26 @@ function nonsenseHtml(res: ForgeResponse): string {
   return panel('벼림 실패', body, { subtitle: '4 / 4 · 불성립', footerHtml: resultFootHtml() });
 }
 
+/**
+ * 확률 게이트 탈락 (260805 결정 7·9). nonsense 와 다르다 —
+ * 조합이 성립하는지 아닌지를 **말해 주지 않는다.** 그게 물음표의 긴장을 지킨다.
+ */
+function failedHtml(res: ForgeResponse): string {
+  const body = `
+    <div class="u-col u-center" style="align-items:center;gap:var(--s-3)">
+      <span class="forge-nonsense">벼리기 실패</span>
+      <p class="tip__flavor u-center" style="max-width:380px">
+        ${escapeHtml(res.reasonKo ?? '불꽃이 사그라들었다 — 이번에는 벼려내지 못했다.')}
+      </p>
+      <p class="u-fs-3 u-ink-3">
+        같은 조합을 다시 시도할 수 있습니다. 변이 주문서가 성공 확률을 올립니다.
+      </p>
+    </div>
+    ${lossTableHtml('failed', res.transient === true)}
+  `;
+  return panel('벼림 실패', body, { subtitle: '4 / 4 · 실패', footerHtml: resultFootHtml() });
+}
+
 function destroyedHtml(res: ForgeResponse): string {
   const lost = st.slots.find(
     (s): s is ItemView => s !== null && s.instance.uid === res.destroyedUid,
@@ -689,6 +941,7 @@ function resultHtml(): string {
   if (!res) return materialsHtml();
   if (res.outcome === 'success') return successHtml(res);
   if (res.outcome === 'destroyed') return destroyedHtml(res);
+  if (res.outcome === 'failed') return failedHtml(res);
   return nonsenseHtml(res);
 }
 
@@ -753,7 +1006,17 @@ function enableDropSlots(): void {
 function placeAt(uid: string, slot: number): void {
   const item = st.inv.find((v) => v.instance.uid === uid);
   if (!item) return;
-  if (filledItems().some((v) => v.instance.uid === uid)) return;
+
+  // ★ 같은 아이템도 보유 개수만큼 넣을 수 있다 (결정 6).
+  //   전에는 uid 중복을 무조건 막아서, 재료 8개를 주워도 1개밖에 못 넣었다.
+  if (placedCount(uid) >= availableCount(uid)) {
+    showToast(`${item.archetype.name} 은(는) 더 없습니다`);
+    return;
+  }
+  if (placedArchetypeCount(item.instance.archetypeId) >= FORGE_PER_ITEM_CAP) {
+    showToast(`같은 아이템은 ${FORGE_PER_ITEM_CAP}개까지만 넣을 수 있습니다`);
+    return;
+  }
 
   // ★ 착용 중인 것은 녹이지 못한다.
   // 벼리기는 재료를 소모하고 실패하면 파괴까지 한다. 지금 입고 있는 것이 그렇게
@@ -899,6 +1162,16 @@ function demoResponse(kind: DemoOutcome): ForgeResponse {
     };
   }
 
+  if (kind === 'failed') {
+    return {
+      outcome: 'failed',
+      isFirstDiscovery: false,
+      isNewArchetype: false,
+      cacheHit: false,
+      reasonKo: '불꽃이 사그라들었다 — 이번에는 벼려내지 못했다.',
+    };
+  }
+
   if (kind === 'destroyed') {
     const base = filledItems().find((v) => v.archetype.kind !== 'material') ?? filledItems()[0];
     return {
@@ -965,18 +1238,50 @@ function buildRequest(): ForgeRequest {
   };
 }
 
-/** §8.3 손실 규칙을 로컬 인벤에 실제로 적용한다. 화면만 바뀌면 데모에서 티가 난다 */
+/**
+ * §8.3 손실 규칙을 로컬 인벤에 실제로 적용한다. 화면만 바뀌면 데모에서 티가 난다.
+ *
+ * 개수(counts)를 실제로 차감한다 (결정 6) — 같은 재료 5개를 넣었으면 5개가 빠진다.
+ * - success/destroyed  넣은 것 전부 소모
+ * - nonsense/failed    베이스는 보존, 재료만 소모
+ * - failed + 보호 주문서  아무것도 잃지 않는다 (주문서가 그 값을 한다)
+ */
 function consume(res: ForgeResponse): void {
-  const used = filledItems();
-  const keep = new Set<string>();
-  if (res.outcome === 'nonsense') {
-    for (const v of used) if (v.archetype.kind !== 'material') keep.add(v.instance.uid);
+  // 손실표가 읽을 "이번에 쓴 주문서" 를 리셋 전에 붙잡는다
+  st.lossScrolls = { mutate: st.mutate, protect: st.protect };
+
+  // ★ 서버/LLM 장애 — 판정 자체가 없었다. 아무것도 소모하지 않는다.
+  //   인프라 장애로 재료가 증발하면 안 된다 (리뷰 적발).
+  if (res.transient) {
+    st.mutate = null;
+    st.protect = false;
+    return;
   }
-  const drop = new Set(used.filter((v) => !keep.has(v.instance.uid)).map((v) => v.instance.uid));
-  st.inv = st.inv.filter((v) => !drop.has(v.instance.uid));
+
+  const used = filledItems();
+  const protectAll = res.outcome === 'failed' && st.protect;
+
+  if (!protectAll) {
+    const consumeBase = res.outcome === 'success' || res.outcome === 'destroyed';
+    const spent = new Map<string, number>();
+    for (const v of used) {
+      if (!consumeBase && v.archetype.kind !== 'material') continue;
+      spent.set(v.instance.uid, (spent.get(v.instance.uid) ?? 0) + 1);
+    }
+    for (const [uid, n] of spent) {
+      const left = availableCount(uid) - n;
+      if (left > 0) {
+        st.counts[uid] = left;
+      } else {
+        delete st.counts[uid];
+        st.inv = st.inv.filter((v) => v.instance.uid !== uid);
+      }
+    }
+  }
 
   if (res.outcome === 'success' && res.archetype && res.instance) {
     st.inv = [{ instance: res.instance, archetype: res.archetype }, ...st.inv];
+    st.counts[res.instance.uid] = 1;
   }
   st.mutate = null;
   st.protect = false;
@@ -1159,6 +1464,8 @@ function onClick(ev: Event): void {
       st.phase = 'confirm';
       st.tick = true;
       render();
+      // 확인 단계에 들어서는 순간 결과 미리보기를 묻는다 (결정 8·9)
+      loadPreview();
       break;
     case 'back':
       st.phase = 'materials';
@@ -1181,6 +1488,9 @@ function onClick(ev: Event): void {
       st.result = null;
       st.phase = 'materials';
       st.query = '';
+      // ★ 슬롯을 반드시 비운다. 소모된 아이템이 슬롯에 남은 채 재벼리기가 가능하면
+      //   보유 0개인 재료로 무한 생산이 된다 (리뷰 적발 — critical).
+      st.slots = emptySlots();
       render();
       break;
     case 'close':
@@ -1196,8 +1506,13 @@ function onInput(ev: Event): void {
   if (!el) return;
 
   if (el.id === 'forge-demo') {
-    // 다시 그리지 않는다 — select 가 이미 고른 값을 보여주고 있다
     st.demo = el.value === 'server' ? null : (el.value as DemoOutcome);
+    // 확인 단계라면 미리보기 영역을 갈아끼운다 — 안 하면 demo→서버 전환 시
+    // 진행 중인 요청이 없는 채로 "살펴봅니다…" 에 영원히 갇힌다 (리뷰 적발)
+    if (st.phase === 'confirm') {
+      if (st.demo === null) loadPreview();
+      renderPreview();
+    }
     return;
   }
   if (el.id !== 'forge-search') return;
@@ -1205,22 +1520,12 @@ function onInput(ev: Event): void {
   // 검색창은 다시 그리지 않는다 — 포커스와 커서 위치가 날아간다
   const grid = root?.querySelector('#forge-picker');
   if (!grid) return;
-  const inSlot = new Set(filledItems().map((v) => v.instance.uid));
   const q = st.query.trim();
   const list = q
     ? st.inv.filter((v) => v.archetype.name.includes(q) || kindKo(v.archetype).includes(q))
     : st.inv;
   grid.innerHTML = list.length
-    ? itemGrid(
-        list.map((v) =>
-          itemCell(v, {
-            dimmed: inSlot.has(v.instance.uid),
-            viewerNick: st.nick,
-            data: { act: 'pick' },
-          }),
-        ),
-        { cols: 8 },
-      )
+    ? itemGrid(list.map(pickerCell), { cols: 8 })
     : emptyState('검색 결과가 없습니다', { hint: '이름 일부만 입력해도 됩니다' });
 
   const count = root?.querySelector('.field__count');
@@ -1249,27 +1554,30 @@ export function isForgeOpen(): boolean {
  * 방금 녹여 없앤 재료가 다음에 다시 목록에 나타난다.
  */
 export function forgeInventory(): ItemView[] {
-  return st.inv.slice();
+  // 개수를 펼쳐서 돌려준다 — StageScene 의 collected 는 중복 uid 로 개수를 표현한다.
+  // 접힌 채로 돌려주면 재료 8개를 주웠는데 대장간을 열었다 닫기만 해도 7개가 증발한다
+  // (실제로 그 버그가 있었다).
+  const out: ItemView[] = [];
+  for (const v of st.inv) {
+    const n = availableCount(v.instance.uid);
+    for (let i = 0; i < n; i++) out.push(v);
+  }
+  return out;
 }
 
 export function pushToForge(item: ItemView): boolean {
   if (!isForgeOpen() || st.phase !== 'materials') return false;
-  // 인벤에서 밀어 넣는 경로는 placeAt 을 타지 않는다. 같은 규칙을 여기서도 건다 —
-  // 한쪽만 막아 두면 그 우회로가 결국 발견된다
-  if (isGearEquipped(item.instance.uid)) {
-    showToast(`${item.archetype.name} 은(는) 착용 중입니다 — 해제 후 넣으세요`);
-    return false;
-  }
   const i = st.slots.findIndex((s) => s === null);
   if (i < 0) {
     showToast(`대장간이 가득 찼습니다 (${FORGE_SLOTS}칸)`);
     return false;
   }
   if (!st.inv.some((v) => v.instance.uid === item.instance.uid)) st.inv = [item, ...st.inv];
-  st.slots[i] = item;
-  st.tick = true;
-  render();
-  return true;
+  // placeAt 을 타게 한다 — 착용·개수·5개 상한 검사가 전부 그 길목에 있다.
+  // 전에는 여기서 직접 슬롯을 채워서 uid 중복 검사가 통째로 우회됐다.
+  const before = placedCount(item.instance.uid);
+  placeAt(item.instance.uid, i);
+  return placedCount(item.instance.uid) > before;
 }
 
 export function openForge(opts: ForgeScreenOpts = {}): void {
@@ -1278,6 +1586,11 @@ export function openForge(opts: ForgeScreenOpts = {}): void {
 
   st.nick = opts.nick ?? auth.getNick() ?? MOCK_NICK;
   st.inv = opts.inventory ?? MOCK_ITEMS.slice();
+  // 개수 (결정 6). 인벤이 안 넘어온 목데이터 폴백에서는 스택 표를 그대로 쓴다
+  st.counts = { ...(opts.stackCount ?? (opts.inventory ? {} : MOCK_STACK_COUNT)) };
+  st.preview = null;
+  st.previewFailed = false;
+  st.previewSeq += 1;
   st.slots = opts.slots ? opts.slots.slice(0, FORGE_SLOTS) : emptySlots();
   while (st.slots.length < FORGE_SLOTS) st.slots.push(null);
   st.mutate = null;

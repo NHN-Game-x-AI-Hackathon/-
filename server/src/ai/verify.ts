@@ -85,6 +85,12 @@ export interface VerifyOk {
 export interface VerifyFail {
   ok: false;
   reasonKo: string;
+  /**
+   * 일시적 실패 — 조합의 의미가 틀린 게 아니라 이번 시도가 나빴을 뿐이다
+   * (밸런스 밴드 탈락 등). **캐시에 nonsense 로 굳히면 안 된다** —
+   * 성립하는 조합이 전 서버에서 영구 봉인된다.
+   */
+  transient?: boolean;
 }
 
 export type VerifyResult = VerifyOk | VerifyFail;
@@ -174,12 +180,55 @@ export function rollStats(tier: Tier, seed: string): Stats {
   return clampToBudget(out, tier);
 }
 
+// ── 이름-형태 일치 (260805 결정 13·14) ───────────
+// 각반인데 "장갑", 투구인데 "~검" 같은 어긋남을 코드로 막는다.
+// 프롬프트 힌트만으로는 LLM 이 어겨도 통과됐다 — 실제로 「봉인된 가죽 장갑」이 나왔다.
+
+const WEAPON_NAME_HINTS = ['검', '도', '단검', '대검', '창', '칼', '날'];
+const ARMOR_NAME_HINTS = ['투구', '갑옷', '흉갑', '갑', '각반', '부츠', '장화', '헬름', '메일'];
+
+/**
+ * 그 부위가 **아닌** 이름의 어미. '장갑'·'건틀릿'은 존재하지 않는 부위라 전 부위 금지 —
+ * 실제로 각반을 넣었는데 「봉인된 가죽 장갑」이 나왔다.
+ */
+const WRONG_SLOT_HINTS: Record<string, string[]> = {
+  helm: ['갑옷', '흉갑', '각반', '부츠', '장화', '메일', '장갑', '건틀릿'],
+  chest: ['투구', '헬름', '각반', '부츠', '장화', '장갑', '건틀릿'],
+  legs: ['투구', '헬름', '갑옷', '흉갑', '메일', '장갑', '건틀릿'],
+};
+
+/** 형태와 정면으로 어긋나는 이름만 거른다. 애매하면 통과 — 과하게 조이면 창의성이 죽는다 */
+export function nameMatchesKind(
+  name: string,
+  kind: 'weapon' | 'armor',
+  armorSlot?: string,
+): boolean {
+  const banned = kind === 'weapon' ? ARMOR_NAME_HINTS : WEAPON_NAME_HINTS;
+  // 끝 글자 기준 — "서리검" 은 무기, "이끼 낀 판금 흉갑" 은 방어구로 읽힌다.
+  // 중간 포함까지 보면 "검은 물 투구"(검다) 같은 정상 이름이 걸린다.
+  if (banned.some((w) => name.endsWith(w))) return false;
+  if (kind === 'armor' && armorSlot !== undefined) {
+    const wrong = WRONG_SLOT_HINTS[armorSlot] ?? [];
+    if (wrong.some((w) => name.endsWith(w))) return false;
+  }
+  return true;
+}
+
+export interface VerifyOpts {
+  /** 투입 베이스의 최고 등급 — 결과가 이 아래로 내려가지 않는다 (결정 12) */
+  baseTier?: Tier;
+  /** 결과가 되어야 하는 형태 — 이름이 어긋나면 거부한다 (결정 13·14) */
+  expectedKind?: 'weapon' | 'armor';
+  /** 방어구일 때의 부위 — 다른 부위 어미("각반"인데 "투구")를 거른다 */
+  armorSlot?: string;
+}
+
 // ── 본체 ───────────────────────────────────────
 
 /**
  * @param seed 조합 키. 같은 조합은 항상 같은 수치가 나와야 캐시가 의미를 갖는다
  */
-export function verify(raw: LlmForgeOutput, seed: string): VerifyResult {
+export function verify(raw: LlmForgeOutput, seed: string, opts: VerifyOpts = {}): VerifyResult {
   if (raw.verdict === 'nonsense') {
     return { ok: false, reasonKo: sanitizeReason(raw.reason_ko) };
   }
@@ -191,12 +240,22 @@ export function verify(raw: LlmForgeOutput, seed: string): VerifyResult {
   const weaponClass = isArmorCategory ? 'sword' : VALID_CATEGORIES.find((c) => c === raw.category);
   if (!weaponClass) return { ok: false, reasonKo: '대장장이가 형태를 잡지 못했다.' };
 
-  // 2. 이름
+  // 2. 이름 — 금칙어·길이에 더해, 형태와 어긋난 이름을 거른다 (결정 13·14)
   const name = sanitizeName(raw.result_name);
   if (name === null) return { ok: false, reasonKo: '이 조합에 붙일 이름을 찾지 못했다.' };
+  if (opts.expectedKind && !nameMatchesKind(name, opts.expectedKind, opts.armorSlot)) {
+    // 이름이 나빴을 뿐 조합 자체가 틀린 게 아니다 — 캐시에 굳히지 않는다
+    return { ok: false, reasonKo: '이름이 형태와 어긋나 벼릴 수 없었다.', transient: true };
+  }
 
-  // 3. 옵션 — 개수 상한은 등급이 정한다
-  const tier = normalizeTier(raw.tier_hint);
+  // 3. 옵션 — 개수 상한은 등급이 정한다.
+  //    ★ 등급은 베이스 아래로 내려가지 않는다 (결정 12). 에픽을 넣었는데 레어가
+  //      나오면 조합이 손해가 되고, 그 순간 아무도 상위 장비를 조합에 안 쓴다.
+  const hinted = normalizeTier(raw.tier_hint);
+  const tier =
+    opts.baseTier !== undefined && tierOrder(opts.baseTier) > tierOrder(hinted)
+      ? opts.baseTier
+      : hinted;
   const maxOptions = (OPTION_COUNT[tier]?.[1] ?? 3) as number;
   const options = raw.options
     .slice(0, Math.min(3, maxOptions))
@@ -209,7 +268,9 @@ export function verify(raw: LlmForgeOutput, seed: string): VerifyResult {
   // 5. 셀프플레이 — 밴드 밖이면 magnitude 를 깎아 재시뮬 (최대 3회)
   const corrected = correctUntilInBand({ stats, options, weaponClass }, seed);
   if (!corrected.sim.passed) {
-    return { ok: false, reasonKo: '벼려냈지만 균형을 잃어 부서졌다.' };
+    // 밸런스 탈락은 **일시 실패**다. nonsense 로 캐시에 굳히면 의미가 통하는
+    // 조합이 전 서버에서 영구 봉인된다 — 리뷰가 잡아낸 실결함.
+    return { ok: false, reasonKo: '벼려냈지만 균형을 잃어 부서졌다.', transient: true };
   }
 
   return {
@@ -244,6 +305,10 @@ function correctUntilInBand(
     sim = simulate({ ...input, options }, undefined, seed);
   }
   return { options, sim };
+}
+
+function tierOrder(t: Tier): number {
+  return ['common', 'rare', 'epic', 'unique', 'legendary'].indexOf(t);
 }
 
 function normalizeTier(raw: unknown): Tier {

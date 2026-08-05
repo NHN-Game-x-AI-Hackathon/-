@@ -7,39 +7,42 @@
  */
 
 import { createReadStream } from 'node:fs';
-import type { ForgeRequest, ForgeResponse } from '@shared/types';
+import type { ForgePreviewResponse, ForgeRequest, ForgeResponse } from '@shared/types';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { usageTotals } from '../ai/client';
-import { ForgeBadRequest, forge } from '../ai/forgeService';
+import { ForgeBadRequest, RANK_FIRST_DISCOVERY, forge, preview } from '../ai/forgeService';
 import { spriteExists, spritePath } from '../ai/sprite';
-import { findPlayerByNick, findPlayerByToken } from '../db/queries';
+import { rankingTop } from '../db/forgeQueries';
+import { type PlayerRow, findPlayerByToken } from '../db/queries';
 
-/** 각인의 주인을 클라가 보낸 닉으로 정하면 누구든 남의 이름으로 발견할 수 있다 */
-function resolveNick(req: FastifyRequest, body: ForgeRequest): string | null {
+/**
+ * ★ 토큰만 신뢰한다.
+ *
+ * 종전에는 토큰이 없으면 body.nick 으로 폴백했는데, 발견이 유저별이 된 순간
+ * 그 폴백이 구멍이 됐다 — 랭킹 API 로 공개되는 닉을 preview 에 넣으면
+ * **남의 발견 상태로 결과를 조회**할 수 있었다 (리뷰 적발). 물음표가 뚫린다.
+ * 클라이언트는 로그인 후에만 대장간에 도달하므로 토큰은 항상 있다.
+ */
+function resolvePlayer(req: FastifyRequest): PlayerRow | null {
   const auth = req.headers.authorization;
   const token = typeof auth === 'string' ? auth.replace(/^Bearer\s+/i, '') : '';
-  const byToken = token === '' ? null : findPlayerByToken(token);
-  if (byToken) return byToken.nick;
-
-  // 토큰이 없으면 닉으로 한 번 더 본다. 해커톤 범위에서는 여기까지 허용하고,
-  // 사업화 문서에 "실서비스 시 토큰 필수"로 명시한다.
-  const claimed = typeof body?.nick === 'string' ? body.nick : '';
-  return claimed === '' ? null : (findPlayerByNick(claimed)?.nick ?? null);
+  return token === '' ? null : findPlayerByToken(token);
 }
 
 export async function forgeRoutes(app: FastifyInstance): Promise<void> {
   app.post<{ Body: ForgeRequest }>('/api/forge', async (req, reply) => {
     const body = req.body ?? ({} as ForgeRequest);
 
-    const nick = resolveNick(req, body);
-    if (nick === null) {
+    const player = resolvePlayer(req);
+    if (player === null) {
       return reply.code(401).send({
         error: { code: 'UNAUTHORIZED', messageKo: '누가 벼리는지 알 수 없습니다.' },
       });
     }
 
     try {
-      const res: ForgeResponse = await forge(body, nick);
+      // ★ 게이트·온보딩은 서버의 forge_count 로 판정한다 — 요청 본문 값은 무시
+      const res: ForgeResponse = await forge(body, player.nick, player.forge_count);
       return res;
     } catch (e) {
       if (e instanceof ForgeBadRequest) {
@@ -53,6 +56,49 @@ export async function forgeRoutes(app: FastifyInstance): Promise<void> {
         error: { code: 'FORGE_UNAVAILABLE', messageKo: '대장간이 잠시 멎었습니다.' },
       });
     }
+  });
+
+  /**
+   * ★ 조합 미리보기 (260805 결정 8·9).
+   * 재료를 올려놓으면 "벼렸을 때 무엇이 나오는가"를 보여준다 —
+   * 발견된 조합은 결과·각인·확률, 미발견 조합은 물음표.
+   * 부작용이 없어 몇 번을 불러도 안전하다 (forge 와 달리 멱등).
+   */
+  app.post<{ Body: ForgeRequest }>('/api/forge/preview', async (req, reply) => {
+    const body = req.body ?? ({} as ForgeRequest);
+    const player = resolvePlayer(req);
+    if (player === null) {
+      return reply.code(401).send({
+        error: { code: 'UNAUTHORIZED', messageKo: '누가 벼리는지 알 수 없습니다.' },
+      });
+    }
+    try {
+      const res: ForgePreviewResponse = preview(body, player.nick, player.forge_count);
+      return res;
+    } catch (e) {
+      if (e instanceof ForgeBadRequest) {
+        return reply.code(400).send({
+          error: { code: 'INVALID_COMBINATION', messageKo: e.messageKo },
+        });
+      }
+      req.log.error({ err: e }, 'preview failed');
+      return reply.code(503).send({
+        error: { code: 'PREVIEW_UNAVAILABLE', messageKo: '미리보기를 불러오지 못했습니다.' },
+      });
+    }
+  });
+
+  /**
+   * 최초 발견 랭킹 (260805 결정 2). 최초 발견의 주 보상은 이 순위표다.
+   */
+  app.get<{ Params: { kind: string } }>('/api/ranking/:kind', async (req, reply) => {
+    const kind = req.params.kind;
+    if (kind !== RANK_FIRST_DISCOVERY) {
+      return reply.code(404).send({
+        error: { code: 'UNKNOWN_RANKING', messageKo: '없는 랭킹입니다.' },
+      });
+    }
+    return { kind, rows: rankingTop(kind, 10) };
   });
 
   /**

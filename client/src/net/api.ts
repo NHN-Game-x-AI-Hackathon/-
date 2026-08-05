@@ -1,4 +1,10 @@
-import type { AuthResponse, ForgeRequest, ForgeResponse, MeResponse } from '@shared/types';
+import type {
+  AuthResponse,
+  ForgePreviewResponse,
+  ForgeRequest,
+  ForgeResponse,
+  MeResponse,
+} from '@shared/types';
 import { auth } from '../state/storage';
 
 /**
@@ -69,4 +75,14 @@ export const api = {
       { method: 'POST', body: JSON.stringify(req) },
       TIMEOUT_FORGE,
     ),
+
+  /**
+   * 조합 미리보기 (260805 결정 8·9). forge 와 달리 부작용이 없어 안전하다.
+   * 발견된 조합이면 결과·확률, 미발견이면 물음표용 상태만 온다.
+   */
+  forgePreview: (req: ForgeRequest) =>
+    request<ForgePreviewResponse>('/api/forge/preview', {
+      method: 'POST',
+      body: JSON.stringify(req),
+    }),
 };

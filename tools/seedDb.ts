@@ -44,7 +44,26 @@ for (const a of MOCK_ARCHETYPES) {
   if (Number(res.changes) > 0) inserted++;
 }
 
+// ── 발견 이력 백필 (260805 발견 체계 도입) ──────
+// 이 체계 이전에 최초 제작한 사람들은 recipe_discoveries 가 비어 있다.
+// 그대로 두면 자기가 만든 레시피를 다시 벼릴 때 "미발견" 확률을 굴리게 된다.
+// 최초 제작자는 곧 발견자이므로 그 기록만큼은 복원한다. 몇 번 돌려도 안전(IGNORE).
+const backfill = db
+  .prepare(`
+    INSERT OR IGNORE INTO recipe_discoveries (nick, recipe_key)
+    SELECT first_maker, recipe_key FROM recipes
+    WHERE first_maker IS NOT NULL
+      AND first_maker IN (SELECT nick FROM players)
+  `)
+  .run();
+
 const total = db.prepare('SELECT COUNT(*) AS n FROM archetypes').get() as { n: number };
 const recipes = db.prepare('SELECT COUNT(*) AS n FROM recipes').get() as { n: number };
+const discoveries = db.prepare('SELECT COUNT(*) AS n FROM recipe_discoveries').get() as {
+  n: number;
+};
 
-console.log(`시드 완료 — 신규 ${inserted}건 · 원형 총 ${total.n}건 · 레시피 ${recipes.n}건`);
+console.log(
+  `시드 완료 — 신규 ${inserted}건 · 원형 총 ${total.n}건 · 레시피 ${recipes.n}건 · ` +
+    `발견 이력 ${discoveries.n}건 (백필 ${Number(backfill.changes)}건)`,
+);

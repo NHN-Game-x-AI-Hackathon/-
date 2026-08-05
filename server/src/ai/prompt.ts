@@ -10,7 +10,7 @@
  *   v1 (08-03) 최초 — 이름 기반 판정, 속성 개념 제거
  */
 
-export const PROMPT_VERSION = 'v1';
+export const PROMPT_VERSION = 'v2'; // 260805 — 형태별 few-shot + 개수 규칙 추가
 
 export const FORGE_PROMPT = `
 당신은 판타지 액션 RPG의 대장장이다.
@@ -45,21 +45,32 @@ export const FORGE_PROMPT = `
 - mode=map    : **새로 만들지 말고**, 아래 '기존 도감' 중 이 조합에 가장 어울리는 것의
                 이름을 result_name에 그대로 적는다. 어울리는 것이 없으면 nonsense.
 
-# 예시
+9. **같은 재료라도 개수가 다르면 다른 조합이다.** 개수가 많을수록 그 재료의
+   인상이 강해진다 — 점액 ×2 는 "끈적한", ×5 는 "점액에 삼켜진" 정도의 차이.
 
-투입: 기본 강철검, 서리 낀 쇳조각 (mode=create)
+# 예시 — 이름의 끝은 반드시 형태를 말한다
+
+투입: 기본 강철검, 서리 낀 쇳조각 / 결과 형태: 무기 (mode=create)
 → valid / "서리 물린 강철검" / sword / rare
    options: [on_crit → slow 0.4, 3000ms] "베어낸 자리가 3초간 굳는다"
 
-투입: 기본 강철검, 부러진 톱니, 녹슨 사슬 (mode=create)
-→ valid / "톱니 사슬검" / sword / epic
+투입: 무딘 대검, 부러진 톱니, 녹슨 사슬 / 결과 형태: 무기 (mode=create)
+→ valid / "톱니 사슬 대검" / greatsword / epic
+   (대검이 들어갔으면 결과도 대검 — 이름 끝도 "대검")
+
+투입: 그을린 투구, 늑대 송곳니 / 결과 형태: 머리 방어구(투구) (mode=create)
+→ valid / "송곳니 문 투구" / helm / rare
+   (투구가 들어갔으면 이름 끝도 투구·헬름 — "장갑"이나 "검"은 절대 안 된다)
+
+투입: 가죽 각반, 식지 않는 잉걸 / 결과 형태: 다리 방어구(각반·부츠) (mode=create)
+→ valid / "잉걸불 각반" / legs / rare
 
 투입: 낡은 단검, 거대한 바위 (mode=create)
 → nonsense / "바위는 단검을 벼릴 재료가 아니다."
 
-투입: 기본 강철검, 슬라임 점액 ×8 (mode=create)
-→ valid / "끈적이는 강철검" / sword / common
-   (재료가 초라해도 조합은 성립한다)
+투입: 기본 강철검, 슬라임 점액 ×5 (mode=create)
+→ valid / "점액에 삼켜진 검" / sword / common
+   (재료가 초라해도 조합은 성립한다. 개수가 많으면 그 재료가 이름을 지배한다)
 `.trim();
 
 /**
@@ -76,7 +87,12 @@ export function buildUserPrompt(
    */
   shape?: string,
 ): string {
-  const lines = [`투입: ${names.join(', ')}`, `mode=${mode}`];
+  // 같은 이름을 다섯 번 나열하지 않고 ×n 으로 접는다 — 개수가 조합의 일부다 (결정 5·6)
+  const counts = new Map<string, number>();
+  for (const n of names) counts.set(n, (counts.get(n) ?? 0) + 1);
+  const listed = [...counts.entries()].map(([n, c]) => (c > 1 ? `${n} ×${c}` : n)).join(', ');
+
+  const lines = [`투입: ${listed}`, `mode=${mode}`];
   if (shape !== undefined) lines.push(`결과 형태: ${shape} — 이름은 이 형태와 맞아야 한다`);
   // 도감 전체를 넣으면 토큰이 폭발한다. map 모드에서 고를 후보만 준다
   if (mode === 'map' && codex && codex.length > 0) {

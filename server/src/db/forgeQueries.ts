@@ -180,6 +180,11 @@ export function bumpRecipeHit(key: string): void {
   getDb().prepare('UPDATE recipes SET hit_count = hit_count + 1 WHERE recipe_key = ?').run(key);
 }
 
+/**
+ * @returns 실제로 등재됐는가. false = 찰나에 다른 요청이 먼저 등재한 것(IGNORE 됨) —
+ *   호출자는 이 값을 **반드시 확인**하고, 졌으면 최초 발견 보상을 주면 안 된다.
+ *   LLM 대기 2~7초 동안 같은 미지 조합을 두 명이 벼리는 경합은 실제로 일어난다.
+ */
 export function insertRecipe(r: {
   key: string;
   verdict: 'valid' | 'nonsense';
@@ -187,8 +192,8 @@ export function insertRecipe(r: {
   reasonKo: string | null;
   source: 'seed' | 'prebake' | 'runtime';
   firstMaker: string | null;
-}): void {
-  getDb()
+}): boolean {
+  const res = getDb()
     .prepare(`
       INSERT OR IGNORE INTO recipes
         (recipe_key, verdict, result_archetype, reason_ko, source, first_maker, first_made_at, hit_count)
@@ -203,6 +208,7 @@ export function insertRecipe(r: {
       r.firstMaker,
       r.firstMaker === null ? null : new Date().toISOString(),
     );
+  return Number(res.changes) > 0;
 }
 
 /**
@@ -226,6 +232,45 @@ export function claimFirstMaker(key: string, archetypeId: string | null, nick: s
     ).run(nick, archetypeId);
   }
   return claimed;
+}
+
+// ── 개인 발견 (260805 결정 1·3·15) ──────────────
+
+export function hasDiscovered(nick: string, recipeKey: string): boolean {
+  const row = getDb()
+    .prepare('SELECT 1 FROM recipe_discoveries WHERE nick = ? AND recipe_key = ?')
+    .get(nick, recipeKey);
+  return row !== undefined;
+}
+
+export function insertDiscovery(nick: string, recipeKey: string): void {
+  getDb()
+    .prepare('INSERT OR IGNORE INTO recipe_discoveries (nick, recipe_key) VALUES (?, ?)')
+    .run(nick, recipeKey);
+}
+
+// ── 랭킹 (260805 결정 2) ────────────────────────
+// 최초 발견의 주 보상은 랭킹이다. 마일스톤은 발견(개인) 쪽에서 나온다.
+
+export function bumpRanking(kind: string, nick: string, delta = 1): void {
+  getDb()
+    .prepare(`
+      INSERT INTO rankings (kind, nick, score) VALUES (?, ?, ?)
+      ON CONFLICT(kind, nick) DO UPDATE SET score = score + excluded.score,
+        updated_at = datetime('now')
+    `)
+    .run(kind, nick, delta);
+}
+
+export interface RankingRow {
+  nick: string;
+  score: number;
+}
+
+export function rankingTop(kind: string, limit = 10): RankingRow[] {
+  return getDb()
+    .prepare('SELECT nick, score FROM rankings WHERE kind = ? ORDER BY score DESC, nick LIMIT ?')
+    .all(kind, limit) as unknown as RankingRow[];
 }
 
 // ── 도감 ───────────────────────────────────────

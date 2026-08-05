@@ -69,6 +69,16 @@ CREATE TABLE IF NOT EXISTS codex (
   PRIMARY KEY (nick, archetype_id)
 );
 
+-- 개인 레시피 발견 (260805 결정 1). codex 는 "원형을 가져봤다", 여기는 "이 조합을
+-- 내가 확인했다" — 같은 원형이 여러 레시피에서 나올 수 있어 별도 테이블이 필요하다.
+-- 성립하지 않는 조합(nonsense)을 확인한 것도 발견이다 — 미리보기가 그걸 보여줘야 한다.
+CREATE TABLE IF NOT EXISTS recipe_discoveries (
+  nick       TEXT NOT NULL REFERENCES players(nick),
+  recipe_key TEXT NOT NULL,
+  found_at   TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (nick, recipe_key)
+);
+
 CREATE TABLE IF NOT EXISTS rankings (
   kind       TEXT NOT NULL,
   nick       TEXT NOT NULL,

@@ -14,12 +14,21 @@
 | Method | Path | 용도 | 소비자 |
 |---|---|---|---|
 | `POST` | `/api/player` | 닉네임 등록·조회 | P3 |
-| `POST` | **`/api/forge`** | ★ 조합 | P3(UI) / P2(구현) |
+| `POST` | **`/api/forge`** | ★ 조합 (260805: 성공 게이트 — outcome `failed` 추가) | P3(UI) / P2(구현) |
+| `POST` | **`/api/forge/preview`** 🔶 | 결과 미리보기 — 발견 상태·확률·(발견된 조합이면) 결과 원형. **멱등·부작용 없음** | P2 ✅ 구현됨 |
+| `GET`  | `/api/ranking/:kind` | 랭킹 — `first_discovery` 만 유효. `{kind, rows:[{nick,score}]}` | P2 ✅ 구현됨 (UI 는 P3) |
+| `GET`  | `/api/sprite/:id` | AI 생성 스프라이트 PNG. 없으면 404 → 클라가 코드 그림 폴백 | P2 ✅ 구현됨 |
+| `GET`  | `/api/forge/usage` | LLM 토큰 사용량·캐시 적중률 (제출 문서 재료) | P2 ✅ 구현됨 |
 | `GET`  | `/api/droppool` | 글로벌 드랍 풀 샘플링 | P1 |
 | `GET`  | `/api/archetype/:id` | 원형 상세 (툴팁·도감) | P3 |
 | `POST` | `/api/run/complete` | 에피소드 종료 정산 | P3 |
-| `GET`  | `/api/ranking/:kind` | 랭킹 | P3 |
-| `GET`  | `/health` | 헬스체크 | 운영 |
+| `GET`  | `/health` | 헬스체크 (⚠ nginx 는 `/api/` 만 프록시 — 외부에선 SPA 가 나온다) | 운영 |
+
+> 🔶 **preview 요청/응답** — 요청 본문은 `ForgeRequest` 와 동일(슬롯·주문서·forgeCount).
+> 응답 `ForgePreviewResponse { state, probability, result?, reasonKo? }`.
+> `state`: `rediscover`(내가 발견, 100%) · `discover`(남이 발견, 결과 공개) ·
+> `first`(미발견 — **결과 은닉**, 물음표) · `nonsense_known`(내가 확인한 불성립).
+> 프리베이크 캐시가 있어도 임자가 없으면 `first` 다.
 
 ---
 

@@ -796,10 +796,18 @@ export class StageScene extends Phaser.Scene {
     // "이번 판에서 주운 것으로 만든다"는 규칙이 화면에서 읽힌다(체크리스트 D4).
     const looted = this.lootedItems();
 
+    // collected 는 같은 uid 를 여러 번 담아 개수를 표현한다. 대장간에는 접힌 목록과
+    // 개수 표를 따로 준다 — 같은 재료 5개를 실제로 5개 넣을 수 있어야 한다 (결정 6)
+    const counts: Record<string, number> = {};
+    for (const v of this.collected) {
+      counts[v.instance.uid] = (counts[v.instance.uid] ?? 0) + 1;
+    }
+
     if (!this.scene.isPaused()) this.scene.pause();
     openForge({
       nick: this.nick,
       inventory: looted,
+      stackCount: counts,
       forgeCount: this.forgeCount,
       onForged: this.onForged,
       onClose: () => {

@@ -10,6 +10,12 @@ import type { Difficulty, Stats, Tier, WeaponClass } from './types';
 export const INVENTORY_SIZE = 40;
 export const FORGE_SLOTS = 9; // 3×3
 export const FORGE_SCROLL_SLOTS = 2;
+/**
+ * 같은 아이템(원형)을 한 조합에 넣을 수 있는 최대 개수 (260805 결정 6).
+ * "일반검 5개" 도 유효한 조합이다 — recipeKey 가 개수를 구분하므로
+ * 일반검 ×2 와 ×5 는 서로 다른 레시피가 된다 (결정 5).
+ */
+export const FORGE_PER_ITEM_CAP = 5;
 export const SESSION_CAP_MS = 60 * 60 * 1000; // 60분 하드캡
 
 export const ENERGY_MAX = 5;
@@ -185,11 +191,44 @@ export const BOSS_DROP_COUNT = 2;
 /** 드랍의 이 비율은 타 플레이어가 각인한 아이템에서 뽑는다 */
 export const GLOBAL_POOL_RATIO = 0.35;
 
-// ── 대장간 확률 ────────────────────────────────
+// ── 대장간 확률 (260805 결정 7·9·10) ─────────────
 
-/** 첫 N회 조합은 신규 발견 100% — 심사자가 하이라이트를 반드시 보게 한다 */
+/** 첫 N회 조합은 게이트 100% — 심사자가 하이라이트를 반드시 보게 한다 */
 export const ONBOARDING_FORGE_COUNT = 3;
 
+/**
+ * ★ 벼리기 성공 게이트. 발견 상태에 따라 확률이 다르다.
+ *
+ * - rediscover 내가 이미 발견한 조합 = 아는 레시피. 실패하면 배신감만 남는다 → 확정
+ * - discover   남이 발견한 조합을 따라 만드는 것 — 결과가 보이는 만큼 확률도 높다
+ * - first      세상에 없는 조합 — 물음표. 낮아야 발견의 가치가 생긴다 (결정 9)
+ *
+ * 변이 주문서는 두 상태 모두에 적용된다 (결정 10).
+ * 게이트에서 떨어지면 outcome='failed' — LLM 호출 0회, 캐시에 아무것도 남기지 않는다.
+ * 성립 여부를 숨겨야 물음표의 긴장이 유지된다.
+ */
+export const FORGE_SUCCESS = {
+  rediscover: 1.0,
+  discover: { base: 0.6, mutate1: 0.75, mutate2: 0.9 },
+  first: { base: 0.25, mutate1: 0.4, mutate2: 0.55 },
+} as const;
+
+/**
+ * 최초 발견자의 **개체**에만 붙는 스탯 보정 (260805 결정 11).
+ * 도감 원형의 수치는 모두에게 같다 — 초판 한 자루만 이만큼 더 세다.
+ * 원형 자체를 올리면 이후 제작자 전원이 혜택을 받아 "최초"의 의미가 사라진다.
+ */
+export const FIRST_DISCOVERY_STAT_BONUS = 1.15;
+
+/**
+ * 마일스톤 적립 (260805 결정 2·3·15).
+ * 발견(개인)이 마일스톤의 원천이다. 최초 발견의 주 보상은 랭킹·각인·초판이고,
+ * 마일스톤은 "발견이기도 하므로" 조금 더 받는 정도로 둔다.
+ */
+export const MILESTONE_ON_DISCOVERY = 1;
+export const MILESTONE_ON_FIRST_DISCOVERY = 3;
+
+/** @deprecated 260805 결정으로 FORGE_SUCCESS 게이트로 대체. 데모 폴백 UI 만 참조 */
 export const DISCOVERY_RATE = { base: 0.08, mutate1: 0.2, mutate2: 0.4 } as const;
 
 export const DESTROY_BASE = 0.06;

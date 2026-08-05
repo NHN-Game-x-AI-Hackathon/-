@@ -6,14 +6,27 @@
  * 막는지 확인하지 않으면 "AI가 만들고 엔진이 검증한다"는 말이 거짓이 된다.
  */
 
-import { POWER_BUDGET, ROLL_VARIANCE, SIM_RUNS } from '@shared/constants';
+import {
+  FORGE_PER_ITEM_CAP,
+  FORGE_SUCCESS,
+  ONBOARDING_FORGE_COUNT,
+  POWER_BUDGET,
+  ROLL_VARIANCE,
+  SIM_RUNS,
+} from '@shared/constants';
 import { MAGNITUDE_CAP, statsToPoints } from '@shared/formula';
 import { simulate } from '@shared/sim/simulate';
-import type { Tier } from '@shared/types';
+import type { ForgeSlotItem, Tier } from '@shared/types';
 import { describe, expect, it } from 'vitest';
-import { recipeKey } from '../../server/src/ai/forgeService';
+import {
+  checkSlotCounts,
+  gateProbability,
+  recipeKey,
+  resolveState,
+} from '../../server/src/ai/forgeService';
 import type { LlmForgeOutput } from '../../server/src/ai/schema';
-import { rollStats, sanitizeName, verify } from '../../server/src/ai/verify';
+import { nameMatchesKind, rollStats, sanitizeName, verify } from '../../server/src/ai/verify';
+import type { RecipeRow } from '../../server/src/db/forgeQueries';
 
 // ── 레시피 키 ──────────────────────────────────
 
@@ -30,6 +43,139 @@ describe('recipeKey', () => {
 
   it('같은 재료 묶음은 항상 같은 문자열', () => {
     expect(recipeKey(['x', 'y', 'x'])).toBe('x*2+y');
+  });
+});
+
+// ── 260805 결정: 개수 상한 (결정 6) ─────────────
+
+function slots(ids: string[]): ForgeSlotItem[] {
+  return ids.map((id, i) => ({ uid: `u${i}`, archetypeId: id }));
+}
+
+describe('checkSlotCounts — 같은 아이템 5개까지', () => {
+  it('같은 원형 5개는 허용한다 ("일반검 5개도 넣을 수 있다")', () => {
+    expect(checkSlotCounts(slots(['sword', 'sword', 'sword', 'sword', 'sword']))).toBeNull();
+  });
+
+  it('같은 원형 6개는 거부한다', () => {
+    const err = checkSlotCounts(slots(Array.from({ length: 6 }, () => 'sword')));
+    expect(err).toContain(String(FORGE_PER_ITEM_CAP));
+  });
+
+  it('서로 다른 원형이면 9칸을 다 채워도 된다', () => {
+    expect(checkSlotCounts(slots(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i']))).toBeNull();
+  });
+
+  it('총량 상한(9칸)은 그대로다', () => {
+    expect(checkSlotCounts(slots(Array.from({ length: 10 }, (_, i) => `x${i}`)))).not.toBeNull();
+  });
+});
+
+// ── 260805 결정: 발견 상태 (결정 1·7) ────────────
+
+function recipeRow(over: Partial<RecipeRow>): RecipeRow {
+  return {
+    recipe_key: 'k',
+    verdict: 'valid',
+    result_archetype: 'arc_x',
+    reason_ko: null,
+    source: 'runtime',
+    first_maker: '남#0001',
+    first_made_at: '2026-08-05',
+    hit_count: 1,
+    ...over,
+  };
+}
+
+describe('resolveState — 발견은 유저별, 최초 발견은 전역', () => {
+  it('캐시에 없는 조합 = first (물음표)', () => {
+    expect(resolveState(null, false)).toBe('first');
+  });
+
+  it('프리베이크됐지만 임자가 없으면 여전히 first — 미리 구운 티를 내지 않는다', () => {
+    expect(resolveState(recipeRow({ first_maker: null }), false)).toBe('first');
+  });
+
+  it('남이 최초 발견했고 나는 처음 = discover (결과가 보인다)', () => {
+    expect(resolveState(recipeRow({}), false)).toBe('discover');
+  });
+
+  it('내가 이미 발견한 조합 = rediscover (성공 확정)', () => {
+    expect(resolveState(recipeRow({}), true)).toBe('rediscover');
+  });
+
+  it('불성립을 내가 확인했으면 nonsense_known, 모르면 first', () => {
+    const bad = recipeRow({ verdict: 'nonsense', result_archetype: null });
+    expect(resolveState(bad, true)).toBe('nonsense_known');
+    expect(resolveState(bad, false)).toBe('first');
+  });
+});
+
+describe('gateProbability — 상태별 성공 확률 (결정 7·9·10)', () => {
+  const past = ONBOARDING_FORGE_COUNT; // 온보딩 이후
+
+  it('재제작은 확정이다', () => {
+    expect(gateProbability('rediscover', [], past)).toBe(1);
+  });
+
+  it('발견 시도가 최초 발견 시도보다 높다', () => {
+    const discover = gateProbability('discover', [], past);
+    const first = gateProbability('first', [], past);
+    expect(discover).toBe(FORGE_SUCCESS.discover.base);
+    expect(first).toBe(FORGE_SUCCESS.first.base);
+    expect(discover).toBeGreaterThan(first);
+  });
+
+  it('변이 주문서는 두 상태 모두 올린다 (결정 10)', () => {
+    expect(gateProbability('discover', ['mutate1'], past)).toBe(FORGE_SUCCESS.discover.mutate1);
+    expect(gateProbability('first', ['mutate2'], past)).toBe(FORGE_SUCCESS.first.mutate2);
+  });
+
+  it('온보딩 첫 3회는 무조건 통과 — 첫 대장간 경험이 실패면 다시 안 온다', () => {
+    expect(gateProbability('first', [], 0)).toBe(1);
+    expect(gateProbability('discover', [], ONBOARDING_FORGE_COUNT - 1)).toBe(1);
+  });
+});
+
+// ── 260805 결정: 이름-형태 일치 (결정 13·14) ─────
+
+describe('nameMatchesKind — 형태와 정면으로 어긋난 이름을 거른다', () => {
+  it('방어구 결과인데 무기 이름이면 거부 (그 반대도)', () => {
+    expect(nameMatchesKind('서리 물린 강철검', 'armor')).toBe(false);
+    expect(nameMatchesKind('늑골 투구', 'weapon')).toBe(false);
+  });
+
+  it('형태에 맞는 이름은 통과한다', () => {
+    expect(nameMatchesKind('서리 물린 강철검', 'weapon')).toBe(true);
+    expect(nameMatchesKind('톱니 사슬 대검', 'weapon')).toBe(true);
+    expect(nameMatchesKind('잉걸불 각반', 'armor')).toBe(true);
+    expect(nameMatchesKind('이끼 낀 판금 흉갑', 'armor')).toBe(true);
+  });
+
+  // ⚠ 부위 간 어긋남(각반→"장갑")은 이 검사가 못 잡는다 — 프롬프트의
+  //   "결과 형태" 힌트가 그 방어선이다. 끝글자 휴리스틱을 더 조이면
+  //   정상 이름("검은 물 투구" 등)이 걸리기 시작한다.
+});
+
+// ── 260805 결정: 등급 하한 (결정 12) ─────────────
+
+describe('verify — 등급은 베이스 아래로 내려가지 않는다', () => {
+  it('에픽 베이스 + LLM common 힌트 → 에픽', () => {
+    const res = verify(llmOut({ tier_hint: 'common' }), 'seed-floor', { baseTier: 'epic' });
+    expect(res.ok).toBe(true);
+    if (res.ok) expect(res.tier).toBe('epic');
+  });
+
+  it('LLM 힌트가 베이스보다 높으면 힌트를 따른다', () => {
+    const res = verify(llmOut({ tier_hint: 'legendary' }), 'seed-up', { baseTier: 'rare' });
+    if (res.ok) expect(res.tier).toBe('legendary');
+  });
+
+  it('형태와 어긋난 이름은 거부한다', () => {
+    const res = verify(llmOut({ result_name: '늑골 투구' }), 'seed-shape', {
+      expectedKind: 'weapon',
+    });
+    expect(res.ok).toBe(false);
   });
 });
 
