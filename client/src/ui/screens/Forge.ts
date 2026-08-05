@@ -313,8 +313,14 @@ function scrollSlotHtml(kind: ScrollKind): string {
     <div class="${cls}" style="${style}" role="button" tabindex="0"
       data-act="scroll" data-kind="${kind.key}"
       aria-label="${escapeHtml(`${kind.labelKo} 주문서 슬롯`)}">
-      <span class="cell__tier" aria-hidden="true">✦</span>
-      ${filled ? `<span class="cell__name">${escapeHtml(name)}</span>` : ''}
+      ${
+        filled
+          ? `<span class="cell__tier" aria-hidden="true">✦</span>
+             <span class="cell__name">${escapeHtml(name)}</span>`
+          : // 빈 칸이 "깨진 칸"으로 보이면 안 된다 — 가운데 글리프 + 행동 유도
+            `<span class="scroll-empty" aria-hidden="true">✦</span>
+             <span class="cell__name" style="color:var(--ink-off)">누르면 장착</span>`
+      }
       ${cost !== null ? `<span class="cell__count">${cost}</span>` : ''}
     </div>
     <span class="u-caps">${escapeHtml(kind.labelKo)}</span>
@@ -392,7 +398,8 @@ function previewBodyHtml(): string {
   });
   const onboardingNow = st.preview?.onboarding ?? st.forgeCount < ONBOARDING_FORGE_COUNT;
   const hint = onboardingNow
-    ? hintLine(`첫 ${ONBOARDING_FORGE_COUNT}회 조합은 성공이 확정됩니다`, 'ok')
+    ? // 성공 100% 옆에 파괴 6% 가 나란히 보인다 — 모순이 아니라 별개 판정임을 말해 준다
+      hintLine(`첫 ${ONBOARDING_FORGE_COUNT}회 조합은 성공이 확정됩니다 · 파괴 판정은 별개`, 'ok')
     : hintLine('되돌릴 수 없습니다. 재료는 소모됩니다', 'plain');
 
   // 데모 모드는 서버를 타지 않으므로 종전 로컬 표시로 폴백
@@ -755,10 +762,13 @@ function forgingHtml(): string {
 // ── 4단계: 결과 — §8.3 3분기 ───────────────────
 
 function lossRow(key: string, value: string, tone: 'ok' | 'gone' | 'danger'): string {
-  const cls = tone === 'ok' ? 'u-ok' : tone === 'danger' ? 'u-danger' : 'u-ink-3';
+  // 잃은 것이 표에서 가장 큰 소리를 내야 한다 — '소실'을 회색으로 그리면
+  // "이 게임은 도박"이라는 사실이 숨는다. 보존은 조용해도 된다.
+  const cls = tone === 'ok' ? 'u-ok' : 'u-danger';
+  const weight = tone === 'ok' ? '' : 'font-weight:700';
   return `<div class="u-row-between">
     <span class="u-fs-3 u-ink-2">${escapeHtml(key)}</span>
-    <span class="u-fs-3 ${cls}">${escapeHtml(value)}</span>
+    <span class="u-fs-3 ${cls}" style="${weight}">${escapeHtml(value)}</span>
   </div>`;
 }
 
@@ -887,9 +897,11 @@ function nonsenseHtml(res: ForgeResponse): string {
  * 조합이 성립하는지 아닌지를 **말해 주지 않는다.** 그게 물음표의 긴장을 지킨다.
  */
 function failedHtml(res: ForgeResponse): string {
+  // 장애(transient)는 실패가 아니다 — 붉은 인장을 찍으면 "잃었다"로 오독한다
+  const stamp = res.transient === true ? 'forge-nonsense' : 'forge-stamp';
   const body = `
     <div class="u-col u-center" style="align-items:center;gap:var(--s-3)">
-      <span class="forge-nonsense">벼리기 실패</span>
+      <span class="${stamp}">벼림 실패</span>
       <p class="tip__flavor u-center" style="max-width:380px">
         ${escapeHtml(res.reasonKo ?? '불꽃이 사그라들었다 — 이번에는 벼려내지 못했다.')}
       </p>
@@ -912,7 +924,7 @@ function destroyedHtml(res: ForgeResponse): string {
   // 붉게 칠하면 레전드리 이름과 구분이 안 된다. 그리고 이미 사라진 물건이다.
   const body = `
     <div class="u-col u-center" style="align-items:center;gap:var(--s-3)">
-      <span class="u-fs-6 u-danger">💥 화로가 이겨냈습니다</span>
+      <span class="u-fs-6 u-danger">✸ 화로가 이겨냈습니다</span>
       <div class="forge-result" style="color:var(--ink-3)">${escapeHtml(lostName)}</div>
       <p class="tip__flavor u-center" style="max-width:380px">
         ${escapeHtml(res.reasonKo ?? '쇠가 견디지 못하고 갈라졌습니다.')}

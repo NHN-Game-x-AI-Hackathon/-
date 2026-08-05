@@ -845,6 +845,38 @@ function drawPlayer(ctx: Ctx, w: number, h: number, pose: Pose): void {
   ctx.fillStyle = BRASS;
   ctx.fillRect(14.5, 26.4 + bob, 3, 2.6);
 
+  // 들고 있는 칼날 — 빈손 주인공은 "전투 게임"으로 안 읽힌다. 손보다 먼저 그려
+  // 그립이 손에 덮이게 한다. 지상에서는 앞-아래로 늘어뜨리고 공중에서는 앞-위로 치켜든다.
+  {
+    const hx = airborne ? 26.5 : pose === 'runA' ? 25 : 23.2;
+    const hy = airborne ? 12 : pose === 'runA' ? 26 + bob : 28 + bob;
+    const dx = airborne ? 0.3 : pose === 'runA' ? 0.58 : 0.6;
+    const dy = airborne ? -0.94 : 0.78;
+    // 캔버스가 30px 이라 손 위치별로 길이를 줄여 칼끝이 잘리지 않게 한다
+    const len = pose === 'runA' ? 8 : 10;
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineWidth = 3.6;
+    ctx.lineCap = 'butt';
+    ctx.beginPath();
+    ctx.moveTo(hx - dx * 2, hy - dy * 2);
+    ctx.lineTo(hx + dx * len, hy + dy * len);
+    ctx.stroke();
+    ctx.strokeStyle = '#c4ccd2';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(hx + dx * 1.5, hy + dy * 1.5);
+    ctx.lineTo(hx + dx * (len - 0.5), hy + dy * (len - 0.5));
+    ctx.stroke();
+    // 코등이 — 놋쇠 한 점이 "장비"임을 말한다
+    ctx.strokeStyle = BRASS;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(hx + dy * 2.4, hy - dx * 2.4);
+    ctx.lineTo(hx - dy * 2.4, hy + dx * 2.4);
+    ctx.stroke();
+    ctx.lineCap = 'round';
+  }
+
   // 앞팔
   ctx.strokeStyle = TUNIC_LO;
   ctx.lineWidth = 4;

@@ -260,8 +260,11 @@ function bakeBackdrop(scene: Phaser.Scene): void {
       g.fillStyle(0x241d17, 1);
       g.fillRect(x + 42, base - hh + 6, 18, 12);
       if (rnd() > 0.45) {
-        // 살아 있는 창문 — 이 몇 점이 배경을 "폐허"가 아니라 "가동 중인 폐허"로 만든다
-        g.fillStyle(0xb33a08, 0.5);
+        // 살아 있는 창문 — 이 몇 점이 배경을 "폐허"가 아니라 "가동 중인 폐허"로 만든다.
+        // ⚠ 채도를 올리면 전경 몹·이펙트와 경쟁한다. 어둡게, 창틀로 벽에 붙여서.
+        g.fillStyle(0x120e0b, 1);
+        g.fillRect(x + 16, base - hh + 32, 18, 24); // 창틀 — 사각형이 "공중 부양"으로 안 읽히게
+        g.fillStyle(0x8a2c08, 0.42);
         g.fillRect(x + 18, base - hh + 34, 14, 20);
       }
     }
@@ -485,7 +488,9 @@ export class StageScene extends Phaser.Scene {
     this.gateX = this.worldW - 110;
 
     this.physics.world.setBounds(0, 0, this.worldW, this.worldH);
-    this.cameras.main.setBounds(0, 0, this.worldW, this.worldH);
+    // 카메라 바닥을 지면 조금 아래에서 자른다 — worldH 까지 내리면 화면 아래 1/4이
+    // 정보 없는 흙바닥으로 죽고, 그만큼 하늘·천장(장소감)이 잘려 나간다
+    this.cameras.main.setBounds(0, 0, this.worldW, this.groundTop + 64);
     this.cameras.main.setBackgroundColor('#0d0b09');
     // 화면을 가까이 당긴다. 이게 없으면 지면이 화면 아래 18% 에 깔리고 나머지는 공백이다
     this.cameras.main.setZoom(CAM_ZOOM);
@@ -643,7 +648,9 @@ export class StageScene extends Phaser.Scene {
       .text(p.x, p.y, '← → 이동   Space 점프   J 공격   K 대시   I 인벤   F 대장간', {
         fontFamily: 'system-ui, "Malgun Gothic", sans-serif',
         fontSize: '13px',
-        color: '#9a8e79',
+        color: '#c2b7a3',
+        backgroundColor: 'rgba(13,11,9,0.72)', // 전투가 시작돼도 글자가 배경에 안 먹히게
+        padding: { x: 10, y: 5 },
       })
       .setOrigin(0.5, 1)
       .setDepth(260);
@@ -663,11 +670,13 @@ export class StageScene extends Phaser.Scene {
       .text(c.x, c.y, 'I 인벤 · F 대장간', {
         fontFamily: 'system-ui, "Malgun Gothic", sans-serif',
         fontSize: '12px',
-        color: '#9a8e79',
+        color: '#b3a896',
+        backgroundColor: 'rgba(13,11,9,0.62)',
+        padding: { x: 8, y: 4 },
       })
       .setOrigin(1, 1)
       .setDepth(255)
-      .setAlpha(0.6);
+      .setAlpha(0.85);
   }
 
   // ── 이벤트 배선 ──────────────────────────────
@@ -1151,7 +1160,7 @@ export class StageScene extends Phaser.Scene {
     if (kind === 'dead') {
       this.forgePrompt?.destroy();
       this.forgePrompt = null;
-      this.showCard('쓰러졌다', [
+      this.showCard('dead', '쓰러졌다', [
         `${this.stage.name} · 처치 ${this.spawner.killCount} · 재료 ${this.materials}`,
         `경과 ${elapsed}`,
         '',
@@ -1166,7 +1175,7 @@ export class StageScene extends Phaser.Scene {
         elapsedMs: Date.now() - this.runStartedAt,
       });
 
-      this.showCard('에피소드 클리어', [
+      this.showCard('complete', '에피소드 클리어', [
         `구역 ${this.stageClearCount}개 정리 · 재료 ${this.materials}개 확보`,
         `경과 ${elapsed}`,
         this.difficulty === 'easy' ? '노말 난이도가 열렸습니다' : '',
@@ -1181,7 +1190,7 @@ export class StageScene extends Phaser.Scene {
    * 전파되지 않아서(includeChildren 기본 false) 글자만 카메라를 따라 흐른다.
    * 요소마다 직접 scrollFactor 0 을 건다.
    */
-  private showCard(title: string, lines: string[]): void {
+  private showCard(kind: 'dead' | 'complete', title: string, lines: string[]): void {
     // 카메라가 보고 있는 영역의 한가운데. 화면 좌표 + scrollFactor(0) 을 쓰면
     // 줌 배율만큼 카드가 커지고 위치도 어긋난다.
     // 이 카드는 사망·클리어 순간에만 뜨고 그때 카메라는 멈춰 있으므로 월드 좌표로 충분하다.
@@ -1189,17 +1198,25 @@ export class StageScene extends Phaser.Scene {
     const cx = c.x;
     const cy = c.y;
 
+    // 스크림 — 게임 화면을 가라앉혀야 카드가 "순간"으로 읽힌다. 사망은 더 깊게.
+    const v = this.cameras.main.worldView;
+    this.add
+      .rectangle(v.centerX, v.centerY, v.width + 4, v.height + 4, 0x0b0a08)
+      .setAlpha(kind === 'dead' ? 0.62 : 0.38)
+      .setDepth(299);
+
     const g = this.add.graphics().setDepth(300);
     g.fillStyle(0x0b0a08, 0.95);
     g.fillRoundedRect(cx - 250, cy - 110, 500, 220, 12);
-    g.lineStyle(2, 0x5a4e3d, 1);
+    // 사망 카드에서 놋쇠 축하 톤을 뺀다 — 같은 형식이라도 온도는 달라야 한다
+    g.lineStyle(2, kind === 'dead' ? 0x453c31 : 0x5a4e3d, 1);
     g.strokeRoundedRect(cx - 250, cy - 110, 500, 220, 12);
 
     this.add
       .text(cx, cy - 62, title, {
         fontFamily: 'system-ui, "Malgun Gothic", sans-serif',
         fontSize: '32px',
-        color: '#f0c86a',
+        color: kind === 'dead' ? '#b3a896' : '#f0c86a',
       })
       .setOrigin(0.5)
       .setDepth(301);

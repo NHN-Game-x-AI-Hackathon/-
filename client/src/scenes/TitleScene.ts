@@ -34,32 +34,67 @@ export class TitleScene extends Phaser.Scene {
   }
 
   private showForm(errorKo?: string): void {
+    // 순수 검정 폼은 SaaS 로그인으로 읽힌다 — 화로 글로우 + 명조 로고로 "지하 대장간"을 먼저 말한다
     const node = overlay.open(`
-      <div style="max-width:420px;margin:14vh auto;text-align:center">
-        <div style="font-size:13px;letter-spacing:.32em;color:#8a7f6d">NAN 2026</div>
-        <h1 style="font-size:38px;margin:10px 0 6px;font-weight:700">SinSakKyo</h1>
-        <p style="color:#a89c88;margin:0 0 26px;font-size:14px;line-height:1.6">
-          AI가 벼리는 장비, 처음 찾아낸 사람의 이름이 새겨집니다.
-        </p>
+      <style>
+        .ti-wrap { position:relative; min-height:100%; display:flex; align-items:center; justify-content:center; }
+        .ti-glow {
+          position:fixed; left:0; right:0; bottom:0; height:52vh; pointer-events:none;
+          background:
+            radial-gradient(58% 90% at 50% 118%, rgba(255,122,26,0.16), transparent 62%),
+            radial-gradient(34% 55% at 50% 112%, rgba(255,168,76,0.10), transparent 70%);
+        }
+        .ti-glow::after {
+          content:''; position:absolute; left:50%; bottom:-2px; transform:translateX(-50%);
+          width:min(520px, 80vw); height:1px;
+          background:linear-gradient(90deg, transparent, rgba(255,140,50,0.55), transparent);
+        }
+        .ti-mark {
+          font-family: var(--font-serif, serif); font-size:15px; letter-spacing:.6em;
+          color:#8a7f6d; text-indent:.6em;
+        }
+        .ti-logo {
+          font-family: var(--font-serif, serif); font-weight:700;
+          font-size:64px; line-height:1.15; letter-spacing:.04em; margin:14px 0 2px; color:#efe8db;
+          text-shadow: 0 0 38px rgba(255,122,26,0.26);
+        }
+        .ti-sub {
+          font-family: var(--font-serif, serif); font-size:15px; letter-spacing:.42em;
+          text-indent:.42em; color:#b3a58e; margin:0 0 24px;
+        }
+        #nick { transition: border-color .16s ease, box-shadow .16s ease; }
+        #nick:focus { border-color:#c9a227; box-shadow:0 0 0 3px rgba(201,162,39,0.18); }
+      </style>
+      <div class="ti-wrap">
+        <div class="ti-glow" aria-hidden="true"></div>
+        <div style="max-width:420px;width:100%;text-align:center;padding:0 20px;
+                    margin-top:-4vh">
+          <div class="ti-mark">NAN 2026</div>
+          <h1 class="ti-logo">銘</h1>
+          <div class="ti-sub">SINSAKKYO</div>
+          <p style="color:#a89c88;margin:0 0 30px;font-size:14px;line-height:1.6">
+            AI가 벼리는 장비, 처음 찾아낸 사람의 이름이 새겨집니다.
+          </p>
 
-        <input id="nick" maxlength="${NICK_MAX}" placeholder="닉네임"
-          autocomplete="off" spellcheck="false"
-          style="width:100%;padding:13px 15px;font-size:16px;border-radius:9px;
-                 border:1px solid #4a4034;background:#1d1913;color:#e8e3da;outline:none" />
+          <input id="nick" maxlength="${NICK_MAX}" placeholder="닉네임"
+            autocomplete="off" spellcheck="false"
+            style="width:100%;padding:13px 15px;font-size:16px;border-radius:9px;
+                   border:1px solid #4a4034;background:#1d1913;color:#e8e3da;outline:none" />
 
-        <div id="err" style="color:#d9705f;font-size:13px;min-height:19px;margin:9px 0 3px">
-          ${errorKo ? escapeHtml(errorKo) : ''}
+          <div id="err" style="color:#d9705f;font-size:13px;min-height:19px;margin:9px 0 3px">
+            ${errorKo ? escapeHtml(errorKo) : ''}
+          </div>
+
+          <button id="go"
+            style="width:100%;padding:13px;font-size:16px;font-weight:700;border:0;
+                   border-radius:9px;background:#c9a227;color:#1a1613;cursor:pointer">
+            시작하기
+          </button>
+
+          <p style="color:#6f6555;font-size:12px;margin-top:16px;line-height:1.6">
+            비밀번호가 없습니다. 이 브라우저에 자동으로 기억됩니다.
+          </p>
         </div>
-
-        <button id="go"
-          style="width:100%;padding:13px;font-size:16px;font-weight:700;border:0;
-                 border-radius:9px;background:#c9a227;color:#1a1613;cursor:pointer">
-          시작하기
-        </button>
-
-        <p style="color:#6f6555;font-size:12px;margin-top:16px;line-height:1.6">
-          비밀번호가 없습니다. 이 브라우저에 자동으로 기억됩니다.
-        </p>
       </div>
     `);
     if (!node) return;

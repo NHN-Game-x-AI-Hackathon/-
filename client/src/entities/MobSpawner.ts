@@ -170,9 +170,11 @@ export class MobSpawner implements MobWorld {
     const layout = STAGE_LAYOUT[stageNo];
 
     if (!layout) {
-      // 보스방 — 배치가 아니라 연출이다. 한 마리를 정면에 세운다
+      // 보스방 — 배치가 아니라 연출이다. 한 마리를 정면에 세운다.
+      // ⚠ 진입 첫 화면(줌 1.5 = 가로 ~853px) 안에 서 있어야 한다. 방 중앙+20% 에 두면
+      //   입장했는데 빈 방으로 보인다 — "보스방에 보스가 없다"로 읽힌다.
       this.plannedTotal = 1;
-      this.pending = [{ kind: 'boss1', x: bounds.centerX + bounds.width * 0.2 }];
+      this.pending = [{ kind: 'boss1', x: bounds.x + Math.min(bounds.width * 0.5, 720) }];
       return;
     }
 

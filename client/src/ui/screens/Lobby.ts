@@ -148,7 +148,8 @@ function card(
   key: string,
   opts: { id: string; nameKo: string; subHtml: string; on: boolean; locked: boolean },
 ): string {
-  const mark = opts.locked ? '🔒' : opts.on ? '◆' : '◇';
+  // 이모지(🔒)는 자체 색을 강제해 잠긴 카드가 리스트에서 가장 화려해진다 — 단색 글리프로
+  const mark = opts.locked ? '⊘' : opts.on ? '◆' : '◇';
   return `<div class="lb-card${opts.locked ? ' is-locked' : ''}" id="${opts.id}"
     data-act="${act}" data-key="${escapeHtml(key)}"
     role="button"${opts.locked ? ' aria-disabled="true"' : ` tabindex="0" aria-pressed="${opts.on}"`}>
@@ -235,7 +236,8 @@ function bottomBar(data: LobbyData): string {
   const total = data.catalogTotal;
   const engraved = data.engravedCount ?? 0;
   const stats = [
-    `마일스톤 ${milestonePct(p.milestonePoints)}`,
+    // +0.0% 는 "고장난 수치"로 읽힌다 — 쌓이기 전에는 아예 말하지 않는다
+    p.milestonePoints > 0 ? `마일스톤 ${milestonePct(p.milestonePoints)}` : '',
     `도감 ${p.codex.length}${total && total > 0 ? `/${total}` : ''}`,
     engraved > 0 ? `각인 ${engraved}` : '',
     `에너지 ${ENERGY_UNLIMITED ? '∞' : String(ENERGY_MAX)}`,
@@ -290,8 +292,10 @@ const STYLE = `<style>
 .lb-card.is-locked {
   cursor: default; background: var(--raised); box-shadow: var(--sh-carve);
 }
-.lb-card.is-locked .lb-card__name { color: var(--ink-off); }
-.lb-card.is-locked .lb-cond { color: var(--ink-off); }
+/* 흐림은 상태, 사유는 이유 — 등급 칩까지 균일하게 감쇠하고 잠금 사유만 전 명도로 남긴다 */
+.lb-card.is-locked .lb-card__main > * { opacity: 0.34; }
+.lb-card.is-locked .lb-card__main > .lb-cond { opacity: 1; }
+.lb-card.is-locked .lb-card__mark { color: var(--ink-off); }
 
 .lb-card__mark { flex: 0 0 auto; font-size: var(--fs-5); color: var(--ink-3); line-height: 1.35; }
 .lb-card[aria-pressed='true'] .lb-card__mark { color: var(--ink); }
@@ -305,15 +309,16 @@ const STYLE = `<style>
 
 .lb-sum { font-size: var(--fs-2); color: var(--ink-3); }
 .lb-foot-right { display: flex; align-items: center; gap: var(--s-3); }
-/* [다음] 자리. 주 버튼이 아니므로 채우지 않는다 (brass 는 화면당 하나) */
+/* [다음] 자리. 주 버튼이 아니므로 채우지 않되, 테두리는 있어야 "눌린다"가 형태로 읽힌다 */
 .lb-link {
   display: inline-flex; align-items: center; min-height: 40px;
-  padding: 0 var(--s-2); cursor: pointer;
+  padding: 0 var(--s-4); cursor: pointer;
   font-size: var(--fs-3); color: var(--ink-2);
   border-radius: var(--r-3);
-  transition: color var(--t-1) var(--e-out);
+  box-shadow: inset 0 0 0 1px var(--control);
+  transition: color var(--t-1) var(--e-out), background var(--t-1) var(--e-out);
 }
-.lb-link:hover { color: var(--ink); }
+.lb-link:hover { color: var(--ink); background: var(--raised-hi); }
 
 .lb-bar {
   position: fixed; left: 0; right: 0; bottom: 0;

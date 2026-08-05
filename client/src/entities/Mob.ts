@@ -817,10 +817,12 @@ export class Mob extends Phaser.Physics.Arcade.Sprite {
     const w = this.kind === 'boss1' ? 120 : this.spec.radius * 2 + 8;
     const h = this.kind === 'boss1' ? 7 : 4;
     const x = this.x - w / 2;
-    const y = this.y - this.spec.radius - (this.kind === 'boss1' ? 22 : 12);
+    // radius 는 판정용이라 스프라이트 키·오프셋에 따라 시각적 머리 위와 어긋난다 —
+    // 보이는 경계(getBounds) 기준으로 붙여야 바가 "그 몹의 것"으로 읽힌다
+    const y = this.getBounds().top - (this.kind === 'boss1' ? 16 : 7);
     const ratio = Phaser.Math.Clamp(this.hp / this.maxHp, 0, 1);
 
-    g.fillStyle(0x000000, 0.55);
+    g.fillStyle(0x000000, 0.8);
     g.fillRect(x - 1, y - 1, w + 2, h + 2);
     g.fillStyle(C_NEUTRAL, 0.35);
     g.fillRect(x, y, w, h);
