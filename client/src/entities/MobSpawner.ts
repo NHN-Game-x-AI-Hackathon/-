@@ -44,6 +44,22 @@ const PLACEMENT_ORDER: MobKind[] = [
 
 /** 플레이어보다 이만큼 앞에 있는 몹까지 깨운다 */
 const ACTIVATE_AHEAD = 760;
+/**
+ * ★ 스폰 시 지면에서 띄우는 높이. **0 이나 아주 작은 값으로 두면 안 된다.**
+ *
+ * 지면에 딱 붙여 놓으면 반올림 한 픽셀 차이로 정적 바디 안에 박히고, 아케이드 물리는
+ * 박힌 동적 바디를 밖으로 밀어내다가 아래로 빼내 버린다. 그러면 몹은 월드 바닥까지
+ * 가라앉아 근접 공격이 영원히 닿지 않는다.
+ *
+ * 실측: 여유 6px 은 부족했고(사수가 계속 가라앉음), 이 값이면 7종 전부 정확히 선다.
+ * 몹은 화면 밖(ACTIVATE_AHEAD 760px 앞)에서 깨어나므로 떨어지는 모습은 보이지 않는다.
+ */
+const SPAWN_CLEARANCE = 40;
+/**
+ * 몹을 "태어나게" 하는 높이. 지면보다 이만큼 위에서 만든 뒤 제자리로 옮긴다.
+ * 생성 순간에 지면 속에 있으면 물리가 밀어낼 방향을 아래로 잡는다 — makeMob 주석 참고.
+ */
+const SAFE_BIRTH_Y = 400;
 /** 동시에 살아있을 수 있는 스테이지 몹 수 (소환된 몹은 별도) */
 const CONCURRENT_CAP = 11;
 const BOLT_KEY = 'mob-bolt';
@@ -237,7 +253,12 @@ export class MobSpawner implements MobWorld {
    *   어떻게 생겼든 상관없어진다.
    */
   private makeMob(kind: MobKind, x: number, footY: number): Mob {
-    const mob = new Mob(this.scene, x, footY, kind, this, this.hpMul, this.atkMul);
+    // ★ 생성 자체를 지면 한참 위에서 한다.
+    //   footY 로 만들면 그 순간 바디가 지면 **속**에 들어간다. 아케이드 물리는 이전
+    //   프레임 위치를 보고 밀어낼 방향을 정하는데, 태어날 때부터 박혀 있으면
+    //   방향을 아래로 잡아 몹을 월드 바닥까지 빼내 버린다. 그러면 근접이 영원히 안 닿는다.
+    //   (사수·소환사가 실제로 그 상태였다)
+    const mob = new Mob(this.scene, x, footY - SAFE_BIRTH_Y, kind, this, this.hpMul, this.atkMul);
     this.group.add(mob);
 
     const b = mob.body as Phaser.Physics.Arcade.Body | null;
@@ -247,7 +268,7 @@ export class MobSpawner implements MobWorld {
       //   대신 생성자에서 이미 확정된 값(offset·height)으로 직접 계산한다.
       //     바디바닥 = (스프라이트상단 + offset.y) + body.height
       //     스프라이트상단 = y - height * originY
-      mob.y = footY + mob.height * mob.originY - b.offset.y - b.height;
+      mob.y = footY - SPAWN_CLEARANCE + mob.height * mob.originY - b.offset.y - b.height;
       b.reset(mob.x, mob.y);
     }
     return mob;
