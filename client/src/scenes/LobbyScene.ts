@@ -1,6 +1,6 @@
 import type { PlayerProfile } from '@shared/types';
 import Phaser from 'phaser';
-import { api } from '../net/api';
+import { api, flushPendingClears } from '../net/api';
 import { auth } from '../state/storage';
 import type { ItemView } from '../ui/components';
 import { MOCK_ARCHETYPES, MOCK_NICK, MOCK_PROFILE } from '../ui/mockData';
@@ -107,6 +107,9 @@ export class LobbyScene extends Phaser.Scene {
 
   private async refresh(): Promise<void> {
     try {
+      // 클리어 순간 통신이 실패해 큐에 남은 기록부터 민다 — 그래야 이번 me() 에
+      // 해금 상태가 반영된다 ("이지 깼는데 노말이 안 열리는" 재발 방지)
+      await flushPendingClears();
       const me = await api.me();
       if (!this.scene.isActive()) return; // 응답 전에 나갔으면 오버레이를 되살리지 않는다
       this.nick = me.nick;

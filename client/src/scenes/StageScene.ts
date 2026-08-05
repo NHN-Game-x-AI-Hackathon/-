@@ -55,6 +55,7 @@ import {
   bossMultipliers,
   stageMultipliers,
 } from '../entities/MobSpawner';
+import { reportRunComplete } from '../net/api';
 import { Effects } from '../render/Effects';
 import { onEquipmentChange, setGear } from '../state/equipment';
 import { hud } from '../ui/Hud';
@@ -1157,10 +1158,18 @@ export class StageScene extends Phaser.Scene {
         'R — 이 구역 다시     ESC — 로비로',
       ]);
     } else {
+      // ★ 클리어를 서버에 기록한다 — 이게 없어서 "이지를 깼는데 노말이 안 열리는"
+      //   버그가 있었다. episodes_cleared 가 0 에 머물러 해금 조건이 영원히 미달이었다.
+      //   실패해도 큐에 남아 다음 로비 진입 때 재전송된다. 화면은 막지 않는다.
+      reportRunComplete({
+        difficulty: this.difficulty,
+        elapsedMs: Date.now() - this.runStartedAt,
+      });
+
       this.showCard('에피소드 클리어', [
         `구역 ${this.stageClearCount}개 정리 · 재료 ${this.materials}개 확보`,
         `경과 ${elapsed}`,
-        '',
+        this.difficulty === 'easy' ? '노말 난이도가 열렸습니다' : '',
         'ESC — 로비로',
       ]);
       this.showForgePrompt(this.viewPoint(0.5, 0.5).y + 78);

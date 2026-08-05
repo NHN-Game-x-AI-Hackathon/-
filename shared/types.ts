@@ -256,6 +256,21 @@ export interface ForgeResponse {
   simReport?: SimReport;
 }
 
+// ── 에피소드 종료 정산 ───────────────────────────
+// 이게 없으면 클리어가 어디에도 기록되지 않아 난이도 해금이 영원히 잠긴다.
+
+export interface RunCompleteRequest {
+  difficulty: Difficulty;
+  /** 런 시작부터 클리어까지. 60분 세션 캡을 넘으면 서버가 거부한다 */
+  elapsedMs: number;
+}
+
+export interface RunCompleteResponse {
+  /** 갱신된 값 — 로비가 즉시 해금 상태를 다시 그릴 수 있게 돌려준다 */
+  episodesCleared: number;
+  bestClearMs: number | null;
+}
+
 // ── API 공통 ─────────────────────────────────
 
 export interface ApiError {

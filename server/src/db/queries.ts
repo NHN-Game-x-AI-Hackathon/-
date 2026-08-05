@@ -56,6 +56,34 @@ export function getCodex(nick: string): string[] {
   return rows.map((r) => r.archetype_id);
 }
 
+/**
+ * 에피소드 클리어 기록 (난이도 해금의 원천).
+ * - episodes_cleared 는 난이도 무관 +1 → 노말 해금 조건 (이지 클리어)
+ * - best_clear_ms 는 **노말 이상**에서만 갱신 → 하드 해금 조건이
+ *   "노말을 20분 내 클리어"(GDD §5.6)라서다. 이지 기록으로 하드가 열리면 안 된다.
+ */
+export function recordRunComplete(
+  nick: string,
+  difficulty: 'easy' | 'normal' | 'hard',
+  elapsedMs: number,
+): { episodesCleared: number; bestClearMs: number | null } {
+  const db = getDb();
+  db.prepare('UPDATE players SET episodes_cleared = episodes_cleared + 1 WHERE nick = ?').run(nick);
+  if (difficulty !== 'easy') {
+    db.prepare(`
+      UPDATE players SET best_clear_ms = ?
+      WHERE nick = ? AND (best_clear_ms IS NULL OR best_clear_ms > ?)
+    `).run(elapsedMs, nick, elapsedMs);
+  }
+  const row = db
+    .prepare('SELECT episodes_cleared, best_clear_ms FROM players WHERE nick = ?')
+    .get(nick) as { episodes_cleared: number; best_clear_ms: number | null } | undefined;
+  return {
+    episodesCleared: row?.episodes_cleared ?? 1,
+    bestClearMs: row?.best_clear_ms ?? null,
+  };
+}
+
 export function touchPlayer(nick: string): void {
   getDb().prepare("UPDATE players SET last_seen_at = datetime('now') WHERE nick = ?").run(nick);
 }

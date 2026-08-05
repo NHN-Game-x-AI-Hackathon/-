@@ -4,6 +4,8 @@ import type {
   ForgeRequest,
   ForgeResponse,
   MeResponse,
+  RunCompleteRequest,
+  RunCompleteResponse,
 } from '@shared/types';
 import { auth } from '../state/storage';
 
@@ -85,4 +87,58 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(req),
     }),
+
+  /** 에피소드 클리어 기록 — 난이도 해금의 원천 */
+  runComplete: (req: RunCompleteRequest) =>
+    request<RunCompleteResponse>('/api/run/complete', {
+      method: 'POST',
+      body: JSON.stringify(req),
+    }),
 };
+
+// ── 클리어 기록 큐 (04_API명세 §폴백) ────────────
+// 클리어 순간 서버가 죽어 있으면 기록을 잃는다 — 큐에 담아 다음 로비 진입 때 다시 민다.
+// "이지를 깼는데 노말이 안 열린다"가 통신 한 번 실패로 재발하면 안 된다.
+
+const PENDING_KEY = 'sinsakkyo.pendingClears';
+
+function readPending(): RunCompleteRequest[] {
+  try {
+    const raw = localStorage.getItem(PENDING_KEY);
+    const parsed: unknown = raw === null ? [] : JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as RunCompleteRequest[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writePending(list: RunCompleteRequest[]): void {
+  try {
+    if (list.length === 0) localStorage.removeItem(PENDING_KEY);
+    else localStorage.setItem(PENDING_KEY, JSON.stringify(list.slice(0, 20)));
+  } catch {
+    /* 저장 못 해도 게임은 계속 */
+  }
+}
+
+/** 클리어를 기록한다. 실패하면 큐에 남겨 두고 조용히 넘어간다 — 화면을 막지 않는다 */
+export function reportRunComplete(req: RunCompleteRequest): void {
+  api.runComplete(req).catch(() => {
+    writePending([...readPending(), req]);
+  });
+}
+
+/** 밀린 클리어 기록을 재전송한다. 로비 진입 시 부른다 */
+export async function flushPendingClears(): Promise<void> {
+  const pending = readPending();
+  if (pending.length === 0) return;
+  const still: RunCompleteRequest[] = [];
+  for (const req of pending) {
+    try {
+      await api.runComplete(req);
+    } catch {
+      still.push(req);
+    }
+  }
+  writePending(still);
+}

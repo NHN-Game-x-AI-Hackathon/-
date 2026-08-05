@@ -4,6 +4,7 @@ import { llmEnabled } from './ai/client';
 import { getDb } from './db/index';
 import { authRoutes } from './routes/auth';
 import { forgeRoutes } from './routes/forge';
+import { runRoutes } from './routes/run';
 
 /**
  * API 서버. 소유: P2 (개발문서/02 §3)
@@ -25,8 +26,9 @@ app.get('/health', async () => ({
 
 await app.register(authRoutes);
 await app.register(forgeRoutes);
+await app.register(runRoutes);
 
-/** TODO(P2): GET /api/droppool · /api/archetype/:id · /api/ranking/:kind · POST /api/run/complete */
+/** TODO(P2): GET /api/droppool · /api/archetype/:id */
 
 const port = Number(process.env.PORT ?? 3000);
 app

@@ -222,6 +222,51 @@ test.describe('D. 대장간 · E. 인벤토리 (인게임 접근)', () => {
   });
 });
 
+test.describe('N. 난이도 해금', () => {
+  test('[N1] 이지 클리어가 기록되고 노말이 열린다', async ({ page }) => {
+    await login(page, '해금');
+    await page.locator('#lb-enter').waitFor({ state: 'visible', timeout: 15_000 });
+
+    // 난이도 단계로 — 클리어 전에는 노말이 잠겨 있어야 한다
+    await page.evaluate(() => document.querySelector<HTMLElement>('[data-act="to-diff"]')?.click());
+    await page.waitForTimeout(600);
+    const before = await page.evaluate(
+      () => document.getElementById('lb-diff-normal')?.className ?? '',
+    );
+    expect(before, '클리어 전인데 노말이 열려 있다').toContain('is-locked');
+
+    // 이지 클리어를 기록한다 (실제 클리어 경로가 부르는 API 그대로)
+    const rec = await page.evaluate(async () => {
+      const token = localStorage.getItem('sinsakkyo.token');
+      const r = await fetch('/api/run/complete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ difficulty: 'easy', elapsedMs: 5 * 60 * 1000 }),
+      });
+      return { status: r.status, body: await r.json() };
+    });
+    console.log('클리어 기록:', JSON.stringify(rec));
+    expect(rec.status, '기록 API 실패').toBe(200);
+    expect(rec.body.episodesCleared).toBeGreaterThanOrEqual(1);
+
+    // 로비 재진입(새로고침 = 자동 복귀) → 해금 반영
+    await page.reload();
+    await page.locator('#lb-enter').waitFor({ state: 'visible', timeout: 20_000 });
+    await page.waitForTimeout(1200); // refresh() 의 me() 반영 대기
+    await page.evaluate(() => document.querySelector<HTMLElement>('[data-act="to-diff"]')?.click());
+    await page.waitForTimeout(600);
+
+    const after = await page.evaluate(() => ({
+      cls: document.getElementById('lb-diff-normal')?.className ?? '',
+      hard: document.getElementById('lb-diff-hard')?.className ?? '',
+    }));
+    console.log('클리어 후:', JSON.stringify(after));
+    expect(after.cls, '이지를 깼는데 노말이 안 열렸다').not.toContain('is-locked');
+    // 하드는 "노말 20분 내" 조건 — 이지 클리어만으로 열리면 안 된다
+    expect(after.hard, '이지 클리어로 하드까지 열렸다').toContain('is-locked');
+  });
+});
+
 test.describe('E9. 착용이 전투에 반영된다 ★', () => {
   test('[E9] 인벤에서 해제하면 전투 스탯이 실제로 바뀐다', async ({ page }) => {
     test.setTimeout(75_000); // 드랍이 뜰 때까지 실제로 싸우므로 기본 30초로는 부족하다
