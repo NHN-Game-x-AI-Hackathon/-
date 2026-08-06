@@ -331,6 +331,77 @@ export class Effects {
   }
 
   /**
+   * 앰비언트 잔불 — 지하 대장간의 공기. 화면 어딘가에서 늘 잔불이 떠오른다.
+   * StageScene 이 매 프레임 부르고, 여기서 스스로 빈도를 조절한다(평균 2.5개/초).
+   */
+  private nextEmberAt = 0;
+
+  ambientEmbers(viewLeft: number, viewRight: number, groundY: number): void {
+    if (REDUCED) return;
+    if (this.now < this.nextEmberAt) return;
+    this.nextEmberAt = this.now + 300 + Math.random() * 250;
+    this.push({
+      x: viewLeft + Math.random() * (viewRight - viewLeft),
+      y: groundY - Math.random() * 30,
+      vx: (Math.random() - 0.5) * 14,
+      vy: -(14 + Math.random() * 22),
+      life: 2600 + Math.random() * 1800,
+      maxLife: 4400,
+      size: 1 + Math.random() * 1.4,
+      color: Math.random() < 0.3 ? C.emberHi : C.emberDeep,
+      alpha: 0.55,
+      grav: -4, // 열기류 — 위로 갈수록 살짝 가속
+      drag: 0.995,
+      shape: 2,
+      rot: 0,
+      spin: 0,
+    });
+  }
+
+  /** 착지 먼지 — 전투 밖에서도 몸이 세계와 부딪히고 있다는 감각 */
+  landPuff(x: number, y: number): void {
+    for (let i = 0; i < 5; i++) {
+      const a = Math.PI + (Math.random() - 0.5) * 1.2 + (i % 2 === 0 ? 0 : Math.PI);
+      this.push({
+        x: x + (Math.random() - 0.5) * 10,
+        y,
+        vx: Math.cos(a) * (30 + Math.random() * 50),
+        vy: -(10 + Math.random() * 26),
+        life: 260 + Math.random() * 140,
+        maxLife: 400,
+        size: 2 + Math.random() * 1.6,
+        color: 0x5a4e3d,
+        alpha: 0.4,
+        grav: -18, // 먼지는 떠오르다 흩어진다
+        drag: 0.94,
+        shape: 2,
+        rot: 0,
+        spin: 0,
+      });
+    }
+  }
+
+  /** 투사체 트레일 — 화살·총알·마탄이 지나간 자리에 짧은 여운을 남긴다 */
+  trailDot(x: number, y: number, color: number): void {
+    this.push({
+      x,
+      y,
+      vx: 0,
+      vy: 0,
+      life: 150,
+      maxLife: 150,
+      size: 1.8,
+      color,
+      alpha: 0.5,
+      grav: 0,
+      drag: 1,
+      shape: 2,
+      rot: 0,
+      spin: 0,
+    });
+  }
+
+  /**
    * 무기 궤적. WEAPON_SPEC 의 reach/arc 를 그대로 받아 부채꼴 잔상을 그린다.
    * 대검(96/150°)과 단검(44/70°)이 눈에 띄게 달라야 무기를 바꾼 보람이 있다.
    */

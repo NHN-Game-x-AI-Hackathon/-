@@ -520,6 +520,8 @@ export class StageScene extends Phaser.Scene {
 
     this.fx = new Effects(this);
     this.attack = new WeaponAttack(this, this.weaponClass);
+    this.attack.onTrail = (x, y, c) => this.fx.trailDot(x, y, c);
+    this.buildVignette();
     this.spawner = new MobSpawner(this, ground);
     this.drops = this.physics.add.group({ bounceY: 0.35, dragX: 260 });
     this.physics.add.collider(this.drops, ground);
@@ -580,7 +582,15 @@ export class StageScene extends Phaser.Scene {
       .tileSprite(0, this.groundTop + 18, this.worldW, PARALLAX_TILE, 'bg-far')
       .setOrigin(0, 1)
       .setScrollFactor(0.16)
-      .setDepth(-90);
+      .setDepth(-90)
+      .setTint(0x7a6656); // 멀수록 어둡다 — 명도차가 곧 공간감이다
+
+    // 원경과 중경 사이의 깊이 안개 — 두 층이 한 장의 벽지로 붙는 것을 막는다
+    this.add
+      .rectangle(this.worldW / 2, this.worldH / 2, this.worldW, this.worldH, 0x140c08)
+      .setAlpha(0.3)
+      .setScrollFactor(0.28)
+      .setDepth(-80);
 
     this.add
       .tileSprite(0, this.groundTop + 10, this.worldW, PARALLAX_TILE, 'bg-mid')
@@ -651,6 +661,38 @@ export class StageScene extends Phaser.Scene {
   private viewPoint(fx: number, fy: number): { x: number; y: number } {
     const v = this.cameras.main.worldView;
     return { x: v.x + v.width * fx, y: v.y + v.height * fy };
+  }
+
+  /**
+   * 비네트 — 가장자리를 살짝 어둡게 눌러 화면에 "액자"를 만든다.
+   * 이거 하나로 같은 장면이 한 급 위로 보인다. 카메라를 따라다닌다.
+   */
+  private vignette: Phaser.GameObjects.Image | null = null;
+
+  private buildVignette(): void {
+    const key = 'fx-vignette';
+    if (!this.textures.exists(key)) {
+      const w = 320;
+      const h = 180;
+      const cnv = this.textures.createCanvas(key, w, h);
+      if (cnv) {
+        const ctx = cnv.context;
+        const g = ctx.createRadialGradient(w / 2, h / 2, h * 0.42, w / 2, h / 2, h * 0.95);
+        g.addColorStop(0, 'rgba(8,6,5,0)');
+        g.addColorStop(0.75, 'rgba(8,6,5,0.18)');
+        g.addColorStop(1, 'rgba(8,6,5,0.52)');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, w, h);
+        cnv.refresh();
+      }
+    }
+    this.vignette = this.add.image(0, 0, key).setDepth(240).setAlpha(0.9);
+  }
+
+  private pinVignette(): void {
+    if (!this.vignette) return;
+    const v = this.cameras.main.worldView;
+    this.vignette.setPosition(v.centerX, v.centerY).setDisplaySize(v.width + 4, v.height + 4);
   }
 
   /** 카메라를 따라 구석 힌트를 다시 붙인다. 안 하면 걸어갈 때 뒤로 밀려난다 */
@@ -1116,6 +1158,10 @@ export class StageScene extends Phaser.Scene {
       this.menuObjects.push(info);
       item(cy + 74, '← 뒤로', () => this.drawMenu('main'));
     }
+
+    this.fadeInGroup(
+      this.menuObjects as unknown as Array<{ alpha: number; setAlpha(a: number): unknown }>,
+    );
   }
 
   /** 벼려낸 물건은 그 자리에서 쓸 수 있어야 한다. 로비까지 들고 가면 루프가 또 끊긴다 */
@@ -1533,7 +1579,7 @@ export class StageScene extends Phaser.Scene {
 
     // 스크림 — 게임 화면을 가라앉혀야 카드가 "순간"으로 읽힌다. 사망은 더 깊게.
     const v = this.cameras.main.worldView;
-    this.add
+    const scrim = this.add
       .rectangle(v.centerX, v.centerY, v.width + 4, v.height + 4, 0x0b0a08)
       .setAlpha(kind === 'dead' ? 0.62 : 0.38)
       .setDepth(299);
@@ -1545,7 +1591,7 @@ export class StageScene extends Phaser.Scene {
     g.lineStyle(2, kind === 'dead' ? 0x453c31 : 0x5a4e3d, 1);
     g.strokeRoundedRect(cx - 250, cy - 110, 500, 220, 12);
 
-    this.add
+    const titleText = this.add
       .text(cx, cy - 62, title, {
         fontFamily: 'system-ui, "Malgun Gothic", sans-serif',
         fontSize: '32px',
@@ -1554,7 +1600,7 @@ export class StageScene extends Phaser.Scene {
       .setOrigin(0.5)
       .setDepth(301);
 
-    this.add
+    const bodyText = this.add
       .text(cx, cy + 14, lines.join('\n'), {
         fontFamily: 'system-ui, "Malgun Gothic", sans-serif',
         fontSize: '15px',
@@ -1564,6 +1610,25 @@ export class StageScene extends Phaser.Scene {
       })
       .setOrigin(0.5)
       .setDepth(301);
+
+    // 등장 페이드 — '탁' 나타나는 카드는 싸다. 각자의 목표 알파로 짧게 차오른다
+    this.fadeInGroup([scrim, g, titleText, bodyText]);
+  }
+
+  /** 현재 알파를 목표로 삼아 0에서 짧게 차오르는 공통 등장 연출 */
+  private fadeInGroup(objs: Array<{ alpha: number; setAlpha(a: number): unknown }>): void {
+    const targets = objs.map((o) => ({ o, a: o.alpha }));
+    for (const t of targets) t.o.setAlpha(0);
+    this.tweens.addCounter({
+      from: 0,
+      to: 1,
+      duration: 200,
+      ease: 'Cubic.Out',
+      onUpdate: (tw) => {
+        const v = tw.getValue() ?? 1;
+        for (const t of targets) t.o.setAlpha(t.a * v);
+      },
+    });
   }
 
   private banner(text: string): void {
@@ -1623,6 +1688,10 @@ export class StageScene extends Phaser.Scene {
   update(time: number, delta: number): void {
     this.fx.update(time, delta);
     this.pinCornerHint();
+    this.pinVignette();
+    // 지하 대장간의 공기 — 잔불이 늘 떠다닌다
+    const vw = this.cameras.main.worldView;
+    this.fx.ambientEmbers(vw.left, vw.right, this.groundTop);
 
     // 도크의 입력창(검색 등)에 타이핑 중이면 게임 키를 통째로 끈다 —
     // 안 그러면 검색어 'ash' 를 치는 동안 캐릭터가 A 로 걷고 스페이스로 뛴다
@@ -1656,9 +1725,17 @@ export class StageScene extends Phaser.Scene {
     this.paintPlayer(time);
   }
 
+  private wasGrounded = true;
+
   private handleMove(time: number): void {
     const body = this.player.body;
     const onGround = body.blocked.down || body.touching.down;
+
+    // 착지 순간 — 발밑 먼지 한 줌. 전투 밖에서도 화면이 살아 있다
+    if (onGround && !this.wasGrounded) {
+      this.fx.landPuff(this.player.x, this.player.y + 20);
+    }
+    this.wasGrounded = onGround;
 
     // 대시 중에는 입력을 받지 않는다. 무적 8프레임의 대가로 궤도를 고정한다
     if (this.dashing) {

@@ -163,9 +163,18 @@ const PROJECTILE_KEY: Partial<Record<WeaponClass, string>> = {
   staff: 'proj-bolt',
 };
 
+/** 투사체 트레일 색 — 클래스별 여운 */
+const TRAIL_COLOR: Partial<Record<WeaponClass, number>> = {
+  bow: 0xc9b98a,
+  gun: 0xffe9a8,
+  staff: 0xc9aaff,
+};
+
 export class WeaponAttack extends Phaser.Events.EventEmitter {
   private readonly scene: Phaser.Scene;
   private weaponClass: WeaponClass;
+  /** 트레일 콜백 — Effects 가 꽂는다. 이 클래스는 그리지 않는다는 원칙 유지 */
+  onTrail: ((x: number, y: number, color: number) => void) | null = null;
 
   /** 다음 공격이 사용할 콤보 단계 (0 = 체인 없음) */
   private combo = 0;
@@ -424,6 +433,7 @@ export class WeaponAttack extends Phaser.Events.EventEmitter {
       const p = this.projectiles[i];
       if (!p) continue;
       p.img.x += p.vx * dt;
+      this.onTrail?.(p.img.x, p.img.y, TRAIL_COLOR[this.weaponClass] ?? 0xc9b98a);
 
       const gone =
         Math.abs(p.img.x - p.startX) >= p.range ||

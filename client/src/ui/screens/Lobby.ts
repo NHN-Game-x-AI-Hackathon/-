@@ -491,7 +491,9 @@ const STYLE = `<style>
 .lb2-top {
   display: flex; align-items: center; justify-content: space-between;
   padding: var(--s-3) var(--s-5);
-  background: var(--pit); border-bottom: 1px solid var(--line);
+  background: linear-gradient(180deg, rgba(22, 17, 11, 0.96), rgba(14, 11, 8, 0.88));
+  border-bottom: 1px solid transparent;
+  border-image: linear-gradient(90deg, transparent, rgba(212, 164, 76, 0.4), transparent) 1;
 }
 .lb2-top__nick {
   font-size: var(--fs-4); font-weight: 700; color: var(--ink);
@@ -499,7 +501,12 @@ const STYLE = `<style>
 }
 .lb2-top__nick:hover { background: var(--raised-hi); }
 .lb2-top__right { display: flex; align-items: center; gap: var(--s-4); }
+/* 재화는 맨 텍스트가 아니라 칩이다 — HUD 로 읽히려면 그릇이 필요하다 */
 .lb2-stat {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 4px 12px; border-radius: var(--r-pill);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(212, 164, 76, 0.22);
   font-size: var(--fs-3); color: var(--ink-2);
   font-variant-numeric: tabular-nums;
 }
@@ -518,29 +525,73 @@ const STYLE = `<style>
 .lb2-chars {
   display: flex; gap: var(--s-4); align-items: flex-start; justify-content: center;
 }
+/* 페이퍼돌 진열장 — 받침 글로우 + 금속 프레임 + 명판. 허공의 스티커가 아니다 */
 .lb2-char {
+  position: relative;
   margin: 0; flex: 0 1 auto; display: flex; flex-direction: column; align-items: center;
-  padding: var(--s-3); border-radius: var(--r-2);
-  background: var(--pit); box-shadow: var(--sh-carve);
+  padding: var(--s-4) var(--s-4) var(--s-3); border-radius: 10px;
+  background:
+    radial-gradient(120% 70% at 50% 102%, rgba(224, 168, 72, 0.16), transparent 55%),
+    linear-gradient(180deg, #16120c, #0c0a07);
+  border: 1px solid rgba(212, 164, 76, 0.28);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    inset 0 -24px 40px rgba(0, 0, 0, 0.4),
+    0 14px 34px rgba(0, 0, 0, 0.5);
+}
+.lb2-char::before {
+  content: ''; position: absolute; inset: 6px; pointer-events: none;
+  border: 1px solid rgba(212, 164, 76, 0.12); border-radius: 7px;
+}
+.lb2-char::after {
+  content: ''; position: absolute; bottom: 44px; left: 18%; width: 64%; height: 14px;
+  border-radius: 50%; pointer-events: none;
+  background: radial-gradient(closest-side, rgba(240, 196, 96, 0.4), transparent);
+  filter: blur(7px);
 }
 .lb2-doll {
-  display: block; height: min(48vh, 380px); width: auto;
+  position: relative; z-index: 1;
+  display: block; height: min(46vh, 360px); width: auto;
   image-rendering: pixelated;
+  filter: drop-shadow(0 10px 10px rgba(0, 0, 0, 0.55));
 }
 .lb2-char figcaption {
-  text-align: center; padding: var(--s-2) 0 0;
-  font-size: var(--fs-3); color: var(--ink-2); letter-spacing: var(--ls-label);
+  position: relative; z-index: 1; width: 100%;
+  text-align: center; padding: var(--s-2) 0 0; margin-top: var(--s-2);
+  border-top: 1px solid rgba(212, 164, 76, 0.2);
+  font-size: var(--fs-2); color: #d9b878;
+  letter-spacing: 0.35em; text-indent: 0.35em;
 }
 .lb2-eps { display: flex; flex-direction: column; gap: var(--s-2); overflow-y: auto; min-height: 0; }
 .lb2-ep {
-  border-radius: var(--r-3); background: var(--raised);
+  position: relative;
+  border-radius: var(--r-3);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.03), transparent 40%), var(--raised);
   box-shadow: inset 0 0 0 1px var(--line), var(--sh-plate);
-  padding: var(--s-3) var(--s-4); cursor: pointer;
-  transition: background var(--t-1) var(--e-out), box-shadow var(--t-1) var(--e-out);
+  padding: var(--s-3) var(--s-4) var(--s-3) calc(var(--s-4) + 5px);
+  cursor: pointer;
+  transition: background var(--t-1) var(--e-out), box-shadow var(--t-1) var(--e-out),
+    transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
 }
-.lb2-ep:hover:not(.is-locked) { background: var(--raised-hi); }
-.lb2-ep.is-on { background: var(--raised-hi); box-shadow: inset 0 0 0 1px var(--brass), var(--sh-plate); }
-.lb2-ep.is-locked { cursor: default; box-shadow: var(--sh-carve); }
+/* 좌측 액센트 바 — 열린 문과 잠긴 문이 형태로 갈린다 */
+.lb2-ep::before {
+  content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px;
+  border-radius: 2px; background: var(--control); opacity: 0.5;
+}
+.lb2-ep:hover:not(.is-locked) {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.04), transparent 40%), var(--raised-hi);
+  transform: translateY(-2px);
+  box-shadow: inset 0 0 0 1px var(--line-hi, var(--line)), 0 8px 20px rgba(0, 0, 0, 0.45);
+}
+.lb2-ep.is-on {
+  background: linear-gradient(90deg, rgba(224, 168, 72, 0.1), transparent 45%), var(--raised-hi);
+  box-shadow:
+    inset 0 0 0 1px var(--brass),
+    0 0 22px rgba(224, 168, 72, 0.12),
+    var(--sh-plate);
+}
+.lb2-ep.is-on::before { background: var(--brass); opacity: 1; }
+.lb2-ep.is-locked { cursor: default; box-shadow: var(--sh-carve); filter: saturate(0.55); }
 .lb2-ep.is-locked .lb2-ep__name, .lb2-ep.is-locked .lb2-ep__sub { opacity: 0.4; }
 .lb2-ep.is-locked .lb-cond { opacity: 1; }
 .lb2-ep__head { display: flex; align-items: baseline; gap: var(--s-3); min-width: 0; }

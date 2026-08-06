@@ -88,13 +88,18 @@ test.describe('B. 화면 전환', () => {
     expect(closed.dock, '1인 진입인데 도크가 열려 있다').toBe(false);
     expect(closed.canvasW, '진입 시 캔버스가 전체 폭이 아니다').toBeGreaterThan(closed.winW * 0.9);
 
-    // I → 도크 열림 (게임 4 : 인벤 2)
+    // I → 도크 열림 (게임 4 : 인벤 2). Phaser RESIZE 는 다음 프레임에 캔버스를
+    // 줄이므로 고정 대기가 아니라 수렴을 기다린다 (부하 시 플레이크 방지)
     await page.keyboard.press('i');
-    await page.waitForTimeout(800);
+    await page.waitForFunction(
+      () => {
+        const w = document.querySelector('canvas')?.getBoundingClientRect().width ?? 0;
+        return document.body.classList.contains('stage-dock') && w < window.innerWidth * 0.8;
+      },
+      { timeout: 5000 },
+    );
     const open = await probe();
-    expect(open.dock, 'I 를 눌렀는데 도크가 안 열린다').toBe(true);
     expect(open.title, '도크가 인벤토리가 아니다').toContain('인벤토리');
-    expect(open.canvasW, '도크가 열렸는데 캔버스가 줄지 않았다').toBeLessThan(open.winW * 0.8);
 
     // I 다시 → 접힘
     await page.keyboard.press('i');

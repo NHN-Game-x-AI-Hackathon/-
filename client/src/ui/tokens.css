@@ -258,9 +258,10 @@ body.stage-dock #ui-overlay {
   max-width: 560px;
   height: 100%;
   display: block; /* 항시 표시 — open 클래스와 무관 */
-  background: var(--pit);
+  background: linear-gradient(180deg, #17130e, #100d0a);
   backdrop-filter: none;
-  border-left: 1px solid var(--line);
+  border-left: 1px solid rgba(255, 255, 255, 0.07);
+  box-shadow: -24px 0 48px rgba(0, 0, 0, 0.5); /* 게임 위에 '떠 있는 판'의 깊이 */
   padding: var(--s-2);
   overflow-y: auto;
   overflow-x: hidden;
@@ -268,6 +269,11 @@ body.stage-dock #ui-overlay {
 body.stage-dock #ui-overlay .panel__head {
   flex-wrap: wrap;
   row-gap: 4px;
+  position: sticky;
+  top: calc(var(--s-2) * -1);
+  z-index: 6;
+  background: #17130e;
+  border-bottom: 1px solid rgba(201, 162, 75, 0.18);
 }
 body.stage-dock #ui-overlay .panel {
   max-height: none;
@@ -467,6 +473,48 @@ body.smith-coop #game-canvas canvas {
 }
 #ui-overlay.open {
   display: block;
+}
+
+/* OS 기본 스크롤바가 보이는 순간 "미완성 웹페이지"다 — 전 패널 공통 커스텀 */
+#ui-overlay {
+  scrollbar-width: thin;
+  scrollbar-color: #3a3226 transparent;
+}
+#ui-overlay ::-webkit-scrollbar,
+#ui-overlay::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+#ui-overlay ::-webkit-scrollbar-track,
+#ui-overlay::-webkit-scrollbar-track {
+  background: transparent;
+}
+#ui-overlay ::-webkit-scrollbar-thumb,
+#ui-overlay::-webkit-scrollbar-thumb {
+  background: #3a3226;
+  border-radius: 4px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+#ui-overlay ::-webkit-scrollbar-thumb:hover,
+#ui-overlay::-webkit-scrollbar-thumb:hover {
+  background-color: var(--control);
+}
+
+/* 패널 등장 — 툴팁처럼 '탁' 나타나면 싸다. 도크는 재렌더가 잦아 제외 */
+@keyframes panelIn {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.985);
+  }
+}
+body:not(.stage-dock) #ui-overlay .panel {
+  animation: panelIn 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  body:not(.stage-dock) #ui-overlay .panel {
+    animation: none;
+  }
 }
 
 h1,
@@ -731,6 +779,9 @@ textarea {
   font-weight: 700;
   letter-spacing: var(--ls-title);
   color: var(--ink);
+  /* '최초 발견 랭킹' → '랭/킹' 단어 중간 개행은 조판 결함이다 */
+  white-space: nowrap;
+  word-break: keep-all;
 }
 .panel__sub {
   font-size: var(--fs-3);
@@ -801,18 +852,20 @@ textarea {
   letter-spacing: var(--ls-label);
 }
 
+/* 놋쇠 주물 버튼 — 평면 스티커가 아니라 두께가 있는 금속판이어야 한다 */
 .btn--primary {
-  background: var(--brass);
+  background: linear-gradient(180deg, #e0b83f, var(--brass) 52%, #a8861d);
   color: var(--bg); /* 8.40:1 */
-  box-shadow: var(--sh-plate);
+  box-shadow: 0 2px 0 #6e5418, var(--sh-plate), inset 0 1px 0 rgba(255, 255, 255, 0.32);
 }
 .btn--primary:hover:not(:disabled) {
-  background: var(--brass-hi);
-} /* 11.91:1 */
-/* 눌리면 판이 망치에 눌린다 — 베벨이 반전된다 */
+  filter: brightness(1.07);
+}
+/* 눌리면 판이 망치에 눌린다 — 두께(0 2px 0)가 사라지며 가라앉는다 */
 .btn--primary:active:not(:disabled) {
-  transform: translateY(1px);
-  box-shadow: var(--sh-pit);
+  transform: translateY(2px);
+  filter: brightness(0.96);
+  box-shadow: 0 0 0 #6e5418, var(--sh-pit);
 }
 
 .btn--ghost {
@@ -951,14 +1004,16 @@ textarea {
   color: var(--brass);
 }
 
+/* 빈 칸 = 와이어프레임 점선이 아니라 "파낸 소켓" — 뭔가 들어갈 자리라는 형태 */
 .cell--empty {
-  background: var(--pit);
-  border: 1px dashed var(--line);
-  box-shadow: var(--sh-carve);
+  background: linear-gradient(180deg, #131110, #1a1714);
+  border: 1px solid var(--line);
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.6), inset 0 -1px 0 rgba(255, 255, 255, 0.04);
 }
 /* 대장간 필수 베이스 슬롯이 비었을 때 */
 .cell--required {
-  border: 1px dashed var(--warn);
+  border: 1px solid var(--warn);
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.6), inset 0 0 10px rgba(224, 138, 46, 0.12);
 }
 .cell--drop {
   border: 1px solid var(--ember);
@@ -2041,9 +2096,11 @@ textarea {
   align-items: center;
   gap: var(--s-2);
   padding: 6px var(--s-3);
-  background: var(--pit);
+  /* 민짜 박스 → 살짝의 유리 두께. HUD 도 이 게임의 물건이어야 한다 */
+  background: linear-gradient(180deg, rgba(30, 24, 18, 0.94), rgba(15, 12, 9, 0.94));
   border: 1px solid var(--edge);
   border-radius: var(--r-3);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 4px 12px rgba(0, 0, 0, 0.35);
   font-size: var(--fs-3);
   color: var(--ink);
 }
@@ -2070,6 +2127,13 @@ textarea {
   height: 100%;
   width: var(--w, 100%);
   background: var(--danger);
+  /* 유리막 광택 — 바 하나에 두께가 생긴다 */
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.28),
+    rgba(255, 255, 255, 0) 45%,
+    rgba(0, 0, 0, 0.22)
+  );
   transition: width var(--t-2) var(--e-out);
 }
 
@@ -2097,15 +2161,15 @@ textarea {
 }
 @keyframes heat {
   0% {
-    background: var(--raised);
+    background-color: var(--raised);
     box-shadow: var(--sh-slot);
   }
   55% {
-    background: var(--ember-deep);
+    background-color: var(--ember-deep);
     box-shadow: var(--sh-slot), var(--sh-ember);
   }
   100% {
-    background: var(--ember-deep);
+    background-color: var(--ember-deep);
     box-shadow: var(--sh-slot), var(--sh-ember);
   }
 }

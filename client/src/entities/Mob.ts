@@ -869,10 +869,17 @@ export class Mob extends Phaser.Physics.Arcade.Sprite {
     this.drawHpBar(g);
   }
 
+  /** 잔상(chip) 바용 — 실제 HP 를 천천히 따라온다. 얼마나 깎였는지가 잠깐 남는다 */
+  private displayHp = -1;
+
   private drawHpBar(g: Phaser.GameObjects.Graphics): void {
     const damaged = this.hp < this.maxHp;
     const always = this.spec.tier !== 'normal';
     if (!damaged && !always) return;
+
+    if (this.displayHp < 0) this.displayHp = this.hp;
+    this.displayHp += (this.hp - this.displayHp) * 0.09;
+    if (this.displayHp - this.hp < 0.5) this.displayHp = this.hp;
 
     const w = this.kind === 'boss1' ? 120 : this.spec.radius * 2 + 8;
     const h = this.kind === 'boss1' ? 7 : 4;
@@ -881,11 +888,17 @@ export class Mob extends Phaser.Physics.Arcade.Sprite {
     // 보이는 경계(getBounds) 기준으로 붙여야 바가 "그 몹의 것"으로 읽힌다
     const y = this.getBounds().top - (this.kind === 'boss1' ? 16 : 7);
     const ratio = Phaser.Math.Clamp(this.hp / this.maxHp, 0, 1);
+    const chip = Phaser.Math.Clamp(this.displayHp / this.maxHp, 0, 1);
 
     g.fillStyle(0x000000, 0.8);
     g.fillRect(x - 1, y - 1, w + 2, h + 2);
     g.fillStyle(C_NEUTRAL, 0.35);
     g.fillRect(x, y, w, h);
+    // 방금 깎인 몫 — 밝게 남았다가 스르륵 따라온다. 이 잔상 하나로 타격이 읽힌다
+    if (chip > ratio + 0.005) {
+      g.fillStyle(0xf0e6d2, 0.6);
+      g.fillRect(x, y, w * chip, h);
+    }
     g.fillStyle(C_DANGER, 0.95);
     g.fillRect(x, y, w * ratio, h);
   }
