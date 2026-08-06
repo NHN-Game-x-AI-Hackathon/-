@@ -129,6 +129,17 @@ export async function login(page: Page, nick = '테스터'): Promise<void> {
     },
     { timeout: 20_000 },
   );
+  await skipIntroIfShown(page);
+}
+
+/** 새 계정이면 프롤로그 인트로가 뜬다 — 테스트는 스토리를 감상하지 않는다 */
+export async function skipIntroIfShown(page: Page): Promise<void> {
+  await page.waitForSelector('#intro-skip, #lb-enter', { timeout: 15_000 }).catch(() => {});
+  const skip = page.locator('#intro-skip');
+  if ((await skip.count()) > 0) {
+    await skip.click();
+    await page.waitForSelector('#lb-enter', { timeout: 10_000 }).catch(() => {});
+  }
 }
 
 /**

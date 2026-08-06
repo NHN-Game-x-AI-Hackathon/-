@@ -1,5 +1,4 @@
 import { test } from '@playwright/test';
-import { enterGame, login } from './helpers';
 
 /**
  * 화면을 실제로 눈으로 보기 위한 캡처. 판정하지 않는다.
@@ -16,8 +15,20 @@ test('모든 화면 캡처', async ({ page }) => {
   await page.waitForTimeout(800);
   await page.screenshot({ path: `${DIR}/01-타이틀.png` });
 
+  // 16·17. 인트로 — 새 계정 직후 한 번만 나오므로 수동 가입으로 잡는다
+  await page.locator('#nick').fill('벼름');
+  await page.locator('#go').click();
+  await page.locator('#intro-skip').waitFor({ state: 'visible', timeout: 20_000 });
+  await page.waitForTimeout(1600); // 1비트: 분할 화면 + 독백
+  await page.screenshot({ path: `${DIR}/16-인트로-분할.png` });
+  await page.locator('#intro-stage').click();
+  await page.locator('#intro-stage').click();
+  await page.locator('#intro-stage').click(); // 4비트: 銘 + [깨어나기]
+  await page.waitForTimeout(1100);
+  await page.screenshot({ path: `${DIR}/17-인트로-엔딩.png` });
+  await page.locator('#intro-done').click();
+
   // 2·3. 로비 — 에피소드 / 난이도
-  await login(page, '벼름');
   await page.locator('#lb-enter').waitFor({ state: 'visible', timeout: 15_000 });
   await page.waitForTimeout(700);
   await page.screenshot({ path: `${DIR}/02-로비-에피소드.png` });

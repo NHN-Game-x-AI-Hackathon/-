@@ -3,6 +3,7 @@ import Phaser from 'phaser';
 import { ApiError, api } from '../net/api';
 import { auth } from '../state/storage';
 import { escapeHtml, overlay } from '../ui/Overlay';
+import { introSeen, openIntro } from '../ui/screens/Intro';
 
 /**
  * 타이틀 · 로그인. 소유: P3
@@ -147,7 +148,7 @@ export class TitleScene extends Phaser.Scene {
       try {
         const res = await api.signUp(nick);
         auth.save(res.token, res.nick);
-        this.enterGame(res.nick);
+        this.enterGame(res.nick, true); // 새 영혼 — 프롤로그를 튼다
       } catch (e) {
         guest.disabled = false;
         button.disabled = false;
@@ -221,7 +222,12 @@ export class TitleScene extends Phaser.Scene {
     }
   }
 
-  private enterGame(nick: string): void {
+  private enterGame(nick: string, fresh = false): void {
+    // 인트로는 새 계정 + 처음 한 번만. 복귀(토큰·코드)에는 절대 틀지 않는다
+    if (fresh && !introSeen()) {
+      openIntro(() => this.scene.start('Lobby', { nick }));
+      return;
+    }
     overlay.close();
     this.scene.start('Lobby', { nick });
   }

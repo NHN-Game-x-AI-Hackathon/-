@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { enterGame, login } from './helpers';
+import { enterGame, login, skipIntroIfShown } from './helpers';
 
 /**
  * 결정 17 — 무기 8종이 전부 "실제로 몹을 잡는가".
@@ -103,6 +103,7 @@ test('[G1] 로그인 없이 [바로 시작] — 재방문하면 같은 계정으
   await page.goto('/');
   await page.locator('#guest').waitFor({ state: 'visible', timeout: 15_000 });
   await page.locator('#guest').click();
+  await skipIntroIfShown(page);
 
   // 자동 생성 닉으로 로비 도착
   await page.locator('#lb-enter').waitFor({ state: 'visible', timeout: 20_000 });
@@ -123,6 +124,7 @@ test('[G2] 로그아웃 → 복귀 코드로 같은 계정 재로그인', async 
   await page.goto('/');
   await page.locator('#guest').waitFor({ state: 'visible', timeout: 15_000 });
   await page.locator('#guest').click();
+  await skipIntroIfShown(page);
   await page.locator('#lb-enter').waitFor({ state: 'visible', timeout: 20_000 });
   const nick = await page.locator('.lb-bar__nick').textContent();
 
