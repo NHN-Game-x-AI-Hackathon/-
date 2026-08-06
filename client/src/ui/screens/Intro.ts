@@ -1,11 +1,11 @@
 import { overlay } from '../Overlay';
 
 /**
- * 인트로 컷 — 《리셋》 프롤로그 (기획/260806_스토리기획_리셋.md §2). 소유: P3
+ * 인트로 컷 — 《리셋》 프롤로그 12비트 (기획/260806_스토리기획_리셋.md §2). 소유: P3
  *
- * 계정을 새로 만든 직후 딱 한 번 재생한다. 재방문(토큰 복귀)에는 절대 안 나온다 —
- * 심사자의 두 번째 접속을 11초짜리 벽으로 막으면 안 된다.
- * 클릭 = 다음, ESC/건너뛰기 = 즉시 종료. 가만히 둬도 자동으로 흘러간다.
+ * 2천 년 전(1~8) → 현재 분할 화면(9~12). 계정을 새로 만든 직후 딱 한 번 재생한다.
+ * 클릭 = 다음, ESC/건너뛰기 = 즉시 종료, 가만히 둬도 자동으로 흘러간다.
+ * 이미지가 404여도 진행된다 — 배경색 + 텍스트만으로 이야기가 서야 한다.
  */
 
 const KEY_SEEN = 'sinsakkyo.introSeen';
@@ -26,45 +26,66 @@ function markSeen(): void {
   }
 }
 
-/** 마도사의 목소리 — 게임 전역과 같은 『』 + 명조 톤 */
-const V = (t: string): string => `<p class="in-voice">${t}</p>`;
-
-interface Beat {
-  /** null = 분할 유지, 'dark' = 화면을 가라앉히고 목소리만 */
-  mode: 'split' | 'dark' | 'merge';
-  left?: string;
-  right?: string;
-  center?: string;
-  ms: number;
+/** 로그아웃 시 호출 — 새 영혼(새 계정)은 프롤로그를 다시 본다 */
+export function resetIntroSeen(): void {
+  try {
+    localStorage.removeItem(KEY_SEEN);
+  } catch {
+    /* noop */
+  }
 }
 
+const V = (t: string): string => `<p class="in-voice">${t}</p>`;
+const S = (t: string): string => `<p class="in-say">${t}</p>`;
+
+type Beat =
+  /** 검은 화면 + 자막 한 줄 */
+  | { kind: 'caption'; html: string; ms: number }
+  /** 풀블리드 컷 + 하단 자막 */
+  | { kind: 'full'; img: string; html?: string; ms: number }
+  /** 분할 화면. focus 로 한쪽을 가운데로 당긴다 */
+  | {
+      kind: 'split';
+      focus?: 'l' | 'r';
+      left?: string;
+      right?: string;
+      center?: string;
+      ms: number;
+    };
+
 const BEATS: Beat[] = [
+  // ── 2천 년 전 ──
+  { kind: 'caption', html: `<div class="in-era">2천 년 전</div>`, ms: 2400 },
+  { kind: 'full', img: 'pro-forge', html: S('깡— &nbsp;깡— &nbsp;깡—'), ms: 2800 },
   {
-    mode: 'split',
-    left: `<p class="in-say">……뭐지.</p><p class="in-say">여긴, 어디지…</p>
-      <p class="in-act">(손을 내려다본다)</p><p class="in-say">손이… 뭔가를 기억하고 있어.</p>`,
-    right: `<p class="in-say">……뭐지.</p><p class="in-say">이곳은… 어딘 거야…</p>
-      <p class="in-act">(검자루를 쥔 손)</p><p class="in-say">몸이… 싸우는 법을 기억하고 있어.</p>`,
-    ms: 5200,
+    kind: 'full',
+    img: 'pro-train',
+    html: S('벼린 것은 휘둘러졌고, 휘두른 만큼 벼려졌다.'),
+    ms: 2800,
   },
+  { kind: 'full', img: 'pro-standoff', html: S('그리고 — 이름을 삼키는 왕 앞에 섰다.'), ms: 3000 },
+  { kind: 'full', img: 'pro-victory', html: S('이겼다.'), ms: 2400 },
+  { kind: 'full', img: 'pro-fallen', html: S('…이기고도, 쓰러졌다.'), ms: 2800 },
   {
-    mode: 'dark',
-    center: `${V('들리는가. 이름을 잃은 자들이여.')}${V('죽음은 물렀다. 값은 기억이었다.')}`,
-    ms: 4200,
+    kind: 'full',
+    img: 'pro-spell',
+    html: `${S('마도사가 마지막 주문을 외웠다.')}${V('——&nbsp;리셋!!')}`,
+    ms: 3000,
   },
+  { kind: 'full', img: 'pro-float', html: V('죽음은 무르마. 값은… 기억이다.'), ms: 3200 },
+
+  // ── 현재 ──
+  { kind: 'split', ms: 1800 },
+  { kind: 'split', focus: 'l', left: `${S('……뭐지.')}${S('여긴, 어디지…')}`, ms: 3200 },
+  { kind: 'split', focus: 'r', right: `${S('……뭐지.')}${S('이곳은… 어딘 거야…')}`, ms: 3200 },
   {
-    mode: 'split',
-    left: `${V('대장장이여 —')}${V('네가 가장 잘하는 것으로 기억을 되찾아라.')}${V('이름과 이름을 맞대어 벼려라.<br/>맞는 이름은, 떠오른다.')}`,
-    right: `${V('용사여 —')}${V('너의 용맹함으로 되찾아라.')}${V('저것들을 수없이 무찔러라.<br/>네 손이 먼저 기억해낼 것이다.')}`,
-    ms: 5600,
-  },
-  {
-    mode: 'merge',
-    center: `${V('서두르는 게 좋을 것이다.')}${V('…이름을 끝까지 잃으면,<br/>무엇이 되는지 곧 보게 될 테니.')}
-      <div class="in-title">銘</div>
+    kind: 'split',
+    left: `${V('대장장이여 —')}${V('너의 풀무질로<br/>기억을 되찾아라.')}`,
+    right: `${V('용사여 —')}${V('너의 용맹함으로<br/>기억을 되찾아라.')}`,
+    center: `<div class="in-endgap"></div><div class="in-title">銘</div>
       <div class="in-tag">리셋된 영혼은, 이름을 새겨야 돌아온다</div>
       <button id="intro-done" class="in-go">깨어나기</button>`,
-    ms: 0, // 마지막 비트는 자동 진행하지 않는다 — [깨어나기]가 닫는다
+    ms: 0, // 마지막 비트는 [깨어나기]가 닫는다
   },
 ];
 
@@ -87,50 +108,58 @@ export function openIntro(onDone: () => void): void {
   const node = overlay.open(`
     <style>
       .in-wrap { position:absolute; inset:0; overflow:hidden; background:#080605; user-select:none; cursor:pointer; }
-      .in-half {
-        position:absolute; top:0; bottom:0; width:50%;
+      .in-layer { position:absolute; inset:0; }
+      /* 풀블리드 컷 */
+      .in-full { position:absolute; inset:0; background-color:#0d0b09; background-size:cover;
+        background-position:center; display:flex; align-items:flex-end; justify-content:center; }
+      .in-full::after { content:''; position:absolute; inset:0;
+        background:linear-gradient(180deg, rgba(8,6,5,.24), rgba(8,6,5,.7) 84%); }
+      /* 분할 */
+      .in-half { position:absolute; top:0; bottom:0; width:50%;
         background-size:cover; background-position:center;
-        transition: opacity .9s ease, filter .9s ease;
-        display:flex; align-items:flex-end; justify-content:center;
-      }
+        transition: width .9s ease, opacity .9s ease, filter .9s ease;
+        display:flex; align-items:flex-end; justify-content:center; overflow:hidden; }
       .in-half--l { left:0; background-color:#14100c; background-image:url('/story/intro-smith.png'); }
       .in-half--r { right:0; background-color:#100f12; background-image:url('/story/intro-hero.png'); }
       .in-half::after { content:''; position:absolute; inset:0;
         background:linear-gradient(180deg, rgba(8,6,5,.35), rgba(8,6,5,.86) 78%); }
       .in-split { position:absolute; left:50%; top:0; bottom:0; width:2px; transform:translateX(-50%);
-        background:linear-gradient(180deg, transparent, rgba(255,140,50,.5), transparent); z-index:2; }
+        background:linear-gradient(180deg, transparent, rgba(255,140,50,.5), transparent); z-index:2;
+        transition:opacity .6s ease; }
+      /* 포커스 — 한쪽이 가운데로 밀려 들어온다 */
+      .is-fl .in-half--l { width:72%; z-index:3; }
+      .is-fl .in-half--r { width:28%; opacity:.25; filter:brightness(.4); }
+      .is-fr .in-half--r { width:72%; z-index:3; }
+      .is-fr .in-half--l { width:28%; opacity:.25; filter:brightness(.4); }
+      .is-fl .in-split, .is-fr .in-split { opacity:0; }
       .in-text { position:relative; z-index:3; max-width:82%; padding-bottom:9vh; text-align:center; }
       .in-say { margin:0 0 10px; font-size:17px; line-height:1.7; color:#e8e3da;
         text-shadow:0 2px 8px rgba(0,0,0,.9); }
-      .in-act { margin:14px 0 10px; font-size:13px; color:#8a7f6d; }
-      .in-voice { margin:0 0 14px; font-family:var(--font-serif, serif); font-size:19px;
+      .in-voice { margin:0 0 14px; font-family:var(--font-serif, serif); font-size:20px;
         line-height:1.8; color:#d8c9a8; text-shadow:0 2px 10px rgba(0,0,0,.9); }
       .in-voice::before { content:'『'; color:#8a7f6d; }
       .in-voice::after { content:'』'; color:#8a7f6d; }
+      .in-era { font-family:var(--font-serif, serif); font-size:34px; letter-spacing:.3em;
+        text-indent:.3em; color:#d8c9a8; }
       .in-center { position:absolute; inset:0; z-index:4; display:flex; flex-direction:column;
-        align-items:center; justify-content:center; text-align:center; padding:0 24px;
-        background:rgba(8,6,5,0); transition:background .9s ease; }
-      .is-dark .in-center { background:rgba(8,6,5,.82); }
-      .is-dark .in-half { filter:brightness(.45) saturate(.7); }
-      .is-merge .in-half { opacity:.28; filter:brightness(.4); }
-      .is-merge .in-split { opacity:0; }
-      .in-title { font-family:var(--font-serif, serif); font-size:88px; font-weight:700;
-        color:#efe8db; margin:26px 0 6px; text-shadow:0 0 46px rgba(255,122,26,.3); }
-      .in-tag { font-size:14px; color:#a89c88; letter-spacing:.08em; margin-bottom:30px; }
-      .in-go { padding:13px 44px; font-size:16px; font-weight:700; border:0; border-radius:9px;
+        align-items:center; justify-content:center; text-align:center; padding:0 24px; pointer-events:none; }
+      .in-center button { pointer-events:auto; }
+      .in-endgap { height:26vh; }
+      .in-title { font-family:var(--font-serif, serif); font-size:76px; font-weight:700;
+        color:#efe8db; margin:10px 0 4px; text-shadow:0 0 46px rgba(255,122,26,.3); }
+      .in-tag { font-size:13px; color:#a89c88; letter-spacing:.08em; margin-bottom:20px; }
+      .in-go { padding:12px 42px; font-size:16px; font-weight:700; border:0; border-radius:9px;
         background:#c9a227; color:#1a1613; cursor:pointer; }
       #intro-skip { position:absolute; top:16px; right:20px; z-index:9;
-        background:none; border:1px solid #4a4034; border-radius:8px; cursor:pointer;
+        background:rgba(8,6,5,.5); border:1px solid #4a4034; border-radius:8px; cursor:pointer;
         color:#8a7f6d; font-size:12px; padding:7px 14px; }
       #intro-skip:hover { color:#c2b7a3; }
       .in-fade { animation:inFade .8s ease both; }
       @keyframes inFade { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:none; } }
-      @media (prefers-reduced-motion: reduce) { .in-fade { animation:none; } }
+      @media (prefers-reduced-motion: reduce) { .in-fade { animation:none; } .in-half { transition:none; } }
     </style>
     <div class="in-wrap" id="intro-stage">
-      <div class="in-half in-half--l"><div class="in-text" id="in-left"></div></div>
-      <div class="in-half in-half--r"><div class="in-text" id="in-right"></div></div>
-      <div class="in-split"></div>
+      <div class="in-layer" id="in-scene"></div>
       <div class="in-center" id="in-center"></div>
       <button id="intro-skip">건너뛰기 (ESC)</button>
     </div>
@@ -141,10 +170,9 @@ export function openIntro(onDone: () => void): void {
   }
 
   const stage = node.querySelector<HTMLElement>('#intro-stage');
-  const left = node.querySelector<HTMLElement>('#in-left');
-  const right = node.querySelector<HTMLElement>('#in-right');
+  const scene = node.querySelector<HTMLElement>('#in-scene');
   const center = node.querySelector<HTMLElement>('#in-center');
-  if (!stage || !left || !right || !center) {
+  if (!stage || !scene || !center) {
     finish();
     return;
   }
@@ -156,12 +184,34 @@ export function openIntro(onDone: () => void): void {
       finish();
       return;
     }
+    const prev = BEATS[beat];
     beat = i;
-    stage.classList.toggle('is-dark', b.mode === 'dark');
-    stage.classList.toggle('is-merge', b.mode === 'merge');
-    left.innerHTML = b.left ? `<div class="in-fade">${b.left}</div>` : '';
-    right.innerHTML = b.right ? `<div class="in-fade">${b.right}</div>` : '';
-    center.innerHTML = b.center ? `<div class="in-fade">${b.center}</div>` : '';
+
+    if (b.kind === 'caption') {
+      scene.innerHTML = '';
+      center.innerHTML = `<div class="in-fade">${b.html}</div>`;
+    } else if (b.kind === 'full') {
+      scene.innerHTML = `<div class="in-full in-fade" style="background-image:url('/story/${b.img}.png')">
+        <div class="in-text">${b.html ?? ''}</div>
+      </div>`;
+      center.innerHTML = '';
+    } else {
+      // split — 이전 비트도 split 이면 DOM 을 유지해 width 트랜지션(포커스 이동)이 걸린다
+      const keep = prev !== undefined && prev.kind === 'split';
+      if (!keep) {
+        scene.innerHTML = `
+          <div class="in-half in-half--l"><div class="in-text" id="in-left"></div></div>
+          <div class="in-half in-half--r"><div class="in-text" id="in-right"></div></div>
+          <div class="in-split"></div>`;
+      }
+      stage.classList.toggle('is-fl', b.focus === 'l');
+      stage.classList.toggle('is-fr', b.focus === 'r');
+      const left = scene.querySelector<HTMLElement>('#in-left');
+      const right = scene.querySelector<HTMLElement>('#in-right');
+      if (left) left.innerHTML = b.left ? `<div class="in-fade">${b.left}</div>` : '';
+      if (right) right.innerHTML = b.right ? `<div class="in-fade">${b.right}</div>` : '';
+      center.innerHTML = b.center ? `<div class="in-fade">${b.center}</div>` : '';
+    }
 
     if (timer !== null) clearTimeout(timer);
     timer = b.ms > 0 ? window.setTimeout(() => show(i + 1), b.ms) : null;
@@ -173,7 +223,6 @@ export function openIntro(onDone: () => void): void {
       finish();
       return;
     }
-    // 아무 데나 누르면 다음 — 기다리게 하는 인트로는 두 번 안 본다
     if (beat < BEATS.length - 1) show(beat + 1);
   });
   document.addEventListener('keydown', onKey);

@@ -1,16 +1,21 @@
 import type { PlayerProfile } from '@shared/types';
 import Phaser from 'phaser';
 import { api, flushPendingClears } from '../net/api';
+import { type PartyEvent, partyClient } from '../net/party';
 import { auth } from '../state/storage';
+import { chatSystem, mountChat, unmountChat } from '../ui/chat';
 import type { ItemView } from '../ui/components';
 import { MOCK_ARCHETYPES, MOCK_NICK, MOCK_PROFILE } from '../ui/mockData';
 import { closeForge, isForgeOpen, openForge, pushToForge } from '../ui/screens/Forge';
+import { resetIntroSeen } from '../ui/screens/Intro';
 import { closeInventory, openInventory } from '../ui/screens/Inventory';
 import {
+  type CoopRole,
   type LobbySelection,
   closeLobby,
   openLobby,
   openRankingView,
+  setMatchingStatus,
   updateLobby,
   updateRanking,
 } from '../ui/screens/Lobby';
@@ -55,12 +60,116 @@ export class LobbyScene extends Phaser.Scene {
       onCodex: () => this.openCodexScreen(),
       onRanking: () => this.openRankingScreen(),
       onLogout: () => this.logout(),
+      onCoopQueue: (role, sel) => this.coopQueue(role, sel),
+      onCoopCancel: () => this.coopCancel(),
+    });
+  }
+
+  // ── 협동 (기획 §7) ────────────────────────────
+
+  private offParty: (() => void) | null = null;
+
+  private coopQueue(role: CoopRole, sel: LobbySelection): void {
+    partyClient.connect();
+    this.offParty?.();
+    this.offParty = partyClient.on((ev) => this.onPartyEvent(ev, role));
+
+    partyClient
+      .queue(role, sel.episodeId, sel.difficulty)
+      .then((res) => {
+        // 상대가 이미 기다리고 있었다 — POST 응답으로 즉시 매칭될 수 있다
+        const r = res as { status?: string } & PartyEvent;
+        if (r.status === 'matched') this.onPartyEvent({ ...r, type: 'matched' }, role);
+      })
+      .catch(() => {
+        setMatchingStatus('매칭 서버에 연결하지 못했습니다 — 취소 후 다시 시도해 주세요.');
+      });
+  }
+
+  private coopCancel(): void {
+    void partyClient.cancel();
+    this.offParty?.();
+    this.offParty = null;
+    partyClient.disconnect();
+  }
+
+  private onPartyEvent(ev: PartyEvent, myRole: CoopRole): void {
+    if (ev.type !== 'matched') return;
+    this.offParty?.();
+    this.offParty = null;
+
+    const partner = ev.partnerNick ?? '상대';
+    if ((ev.role ?? myRole) === 'hero') {
+      // 용사 — 전투 씬으로. 대장간은 대장장이의 것이다
+      closeLobby();
+      this.scene.start('Stage', {
+        nick: this.nick,
+        episodeId: ev.episodeId ?? 1,
+        difficulty: (ev.difficulty ?? 'easy') as LobbySelection['difficulty'],
+        coopPartner: partner,
+      });
+    } else {
+      // 대장장이 — 이동 없이 대장간이 곧 전장이다
+      this.openSmithCoop(partner);
+    }
+  }
+
+  /**
+   * 대장장이 협동 화면 — 용사가 흘린 재료가 인벤토리로 흘러들어오고,
+   * 벼려낸 것은 즉시 용사에게 장착된다. 채팅 위젯이 함께 뜬다.
+   */
+  private openSmithCoop(partner: string): void {
+    closeLobby();
+    this.child = 'forge';
+    mountChat(partner);
+
+    const off = partyClient.on((ev) => {
+      if (ev.type === 'drop') {
+        const item = (ev.payload as { item?: ItemView })?.item;
+        if (item && !pushToForge(item)) {
+          /* 대장간이 닫히는 중이면 버린다 — 다음 드랍이 또 온다 */
+        }
+      } else if (ev.type === 'partner-left') {
+        chatSystem('용사가 떠났습니다 — 협동이 종료됩니다.');
+        off();
+        unmountChat();
+        partyClient.disconnect();
+        if (this.scene.isActive()) {
+          closeForge();
+          this.child = null;
+          this.showLobby();
+        }
+      }
+    });
+
+    openForge({
+      nick: this.nick,
+      inventory: [],
+      stackCount: {},
+      onForged: (res) => {
+        if (res.outcome === 'success' && res.archetype && res.instance) {
+          partyClient.sendEquip({ instance: res.instance, archetype: res.archetype });
+          chatSystem(`「${res.archetype.name}」 을 용사에게 보냈습니다.`);
+        }
+      },
+      onClose: () => {
+        // 대장장이가 스스로 나감 — 파티를 해산하고 로비로
+        partyClient.leave();
+        off();
+        unmountChat();
+        partyClient.disconnect();
+        if (this.child === 'forge' && this.scene.isActive()) {
+          this.child = null;
+          this.showLobby();
+        }
+      },
     });
   }
 
   /** 토큰을 지우고 타이틀로. 서버에 세션 개념이 없으므로 로컬 삭제가 곧 로그아웃이다 */
   private logout(): void {
     auth.clear();
+    resetIntroSeen(); // 다음에 만들 새 계정은 새 영혼 — 프롤로그를 다시 본다
     this.scene.start('Title');
   }
 

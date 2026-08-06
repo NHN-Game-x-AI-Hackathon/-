@@ -1565,7 +1565,13 @@ function onInput(ev: Event): void {
 }
 
 function onKey(ev: KeyboardEvent): void {
-  if (ev.key === 'Escape' && st.phase !== 'forging') closeForge();
+  // 인게임 도크에서는 ESC 가 일시정지 메뉴의 것이다 — 대장간은 I/F 로만 전환한다
+  if (
+    ev.key === 'Escape' &&
+    st.phase !== 'forging' &&
+    !document.body.classList.contains('stage-dock')
+  )
+    closeForge();
 }
 
 // ── 공개 API ──────────────────────────────────

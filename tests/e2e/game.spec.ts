@@ -70,10 +70,21 @@ test.describe('B. 화면 전환', () => {
     expect(scenes, 'Stage 씬에 도달하지 못했다').toContain('Stage');
   });
 
-  test('[B7] 전투 진입 후 오버레이가 닫혀 캔버스를 만질 수 있다', async ({ page }) => {
+  test('[B7] 전투 진입 시 4:2 도크 — 캔버스는 좌측, 우측은 인벤 도크다', async ({ page }) => {
     await enterGame(page, '오버레이');
-    const open = await overlayOpen(page);
-    expect(open, '전투 중인데 오버레이가 캔버스를 덮고 있다').toBe(false);
+    // 260806 개편: 오버레이는 닫히는 게 아니라 우측 도크가 된다. 캔버스를 덮으면 안 된다
+    const info = await page.evaluate(() => ({
+      dock: document.body.classList.contains('stage-dock'),
+      // ⚠ textContent 앞부분은 <style> 의 CSS 다 — 패널 제목을 직접 읽는다
+      title: document.querySelector('#ui-overlay .panel__title')?.textContent ?? '',
+      canvasW: document.querySelector('canvas')?.getBoundingClientRect().width ?? 0,
+      winW: window.innerWidth,
+    }));
+    expect(info.dock, '도크 모드가 아니다').toBe(true);
+    expect(info.title, '도크 기본 화면이 인벤토리가 아니다').toContain('인벤토리');
+    expect(info.canvasW, '캔버스가 전체 폭을 덮고 있다 — 도크가 자리를 못 잡았다').toBeLessThan(
+      info.winW * 0.8,
+    );
   });
 });
 
@@ -154,46 +165,51 @@ test.describe('D. 대장간 · E. 인벤토리 (인게임 접근)', () => {
     expect(info.open && /대장간|벼리기|조합/.test(info.text), '인게임 대장간 미구현').toBe(true);
   });
 
-  test('[D2][D3] 대장간을 열면 전투가 멈추고, 닫으면 이어서 싸운다', async ({ page }) => {
+  test('[D2][D3] 대장간·인벤은 도크 전환 — 게임은 안 멈추고, ESC 는 일시정지 메뉴다', async ({
+    page,
+  }) => {
     await enterGame(page, '일시정지');
 
-    const paused = async () =>
+    const physPaused = async () =>
       page.evaluate(() => {
         const g = (
           window as unknown as {
-            game?: { scene?: { scenes?: Array<{ scene: { key: string; isPaused(): boolean } }> } };
+            game?: {
+              scene?: {
+                scenes?: Array<Record<string, unknown> & { scene: { key: string } }>;
+              };
+            };
           }
         ).game;
-        return (g?.scene?.scenes ?? []).some((s) => s.scene.key === 'Stage' && s.scene.isPaused());
+        const s = (g?.scene?.scenes ?? []).find((v) => v.scene.key === 'Stage') as
+          | { physics?: { world?: { isPaused?: boolean } } }
+          | undefined;
+        return s?.physics?.world?.isPaused ?? true;
       });
 
-    expect(await paused(), '열기 전인데 이미 멈춰 있다').toBe(false);
-
+    // 260806 개편 — I/F 는 우측 도크 전환이지 정지가 아니다
     await page.keyboard.press('f');
-    await page.waitForTimeout(1200);
-    expect(await paused(), '대장간이 열렸는데 전투가 계속 돈다 — 열어둔 채 맞아 죽는다').toBe(true);
+    await page.waitForTimeout(1000);
+    const forgeInfo = await page.evaluate(() => ({
+      open: document.getElementById('ui-overlay')?.classList.contains('open') ?? false,
+      text: (document.getElementById('ui-overlay')?.textContent ?? '').slice(0, 60),
+    }));
+    expect(forgeInfo.text, 'F 를 눌렀는데 대장간이 아니다').toContain('대장간');
+    expect(await physPaused(), '대장간을 열었는데 게임이 멈췄다 — 무정지 도크여야 한다').toBe(
+      false,
+    );
 
-    // 닫으면 restart 가 아니라 resume 이어야 한다. restart 면 이번 판 진행이 날아간다
+    await page.keyboard.press('i');
+    await page.waitForTimeout(800);
+    expect(await physPaused(), '인벤 전환에 게임이 멈췄다').toBe(false);
+
+    // ESC = 일시정지 메뉴 (이어하기/설정/끝내기). 물리만 멈춘다
     await page.keyboard.press('Escape');
-    await page.waitForTimeout(1200);
-    const after = await page.evaluate(() => {
-      const g = (
-        window as unknown as {
-          game?: {
-            scene?: { scenes?: Array<{ scene: { key: string; isPaused(): boolean } }> };
-          };
-        }
-      ).game;
-      const s = (g?.scene?.scenes ?? []).find((v) => v.scene.key === 'Stage');
-      const root = document.getElementById('ui-overlay');
-      return {
-        paused: s?.scene.isPaused() ?? true,
-        overlayOpen: root?.classList.contains('open') ?? false,
-      };
-    });
-    console.log('닫은 뒤:', JSON.stringify(after));
-    expect(after.overlayOpen, '닫았는데 오버레이가 남아 있다').toBe(false);
-    expect(after.paused, '닫았는데 전투가 멈춘 채다 — 게임이 얼어붙는다').toBe(false);
+    await page.waitForTimeout(600);
+    expect(await physPaused(), 'ESC 메뉴가 떴는데 세계가 계속 돈다').toBe(true);
+    await page.keyboard.press('Escape'); // 이어하기
+    await page.waitForTimeout(600);
+    expect(await physPaused(), '이어하기를 눌렀는데 멈춘 채다').toBe(false);
   });
 
   test('[G3] 인벤토리 화면 밀도', async ({ page }) => {
@@ -227,8 +243,7 @@ test.describe('N. 난이도 해금', () => {
     await login(page, '해금');
     await page.locator('#lb-enter').waitFor({ state: 'visible', timeout: 15_000 });
 
-    // 난이도 단계로 — 클리어 전에는 노말이 잠겨 있어야 한다
-    await page.evaluate(() => document.querySelector<HTMLElement>('[data-act="to-diff"]')?.click());
+    // 허브에서 EP1 이 기본 선택 — 난이도 칩이 바로 보인다. 클리어 전에는 노말이 잠김
     await page.waitForTimeout(600);
     const before = await page.evaluate(
       () => document.getElementById('lb-diff-normal')?.className ?? '',
@@ -253,8 +268,6 @@ test.describe('N. 난이도 해금', () => {
     await page.reload();
     await page.locator('#lb-enter').waitFor({ state: 'visible', timeout: 20_000 });
     await page.waitForTimeout(1200); // refresh() 의 me() 반영 대기
-    await page.evaluate(() => document.querySelector<HTMLElement>('[data-act="to-diff"]')?.click());
-    await page.waitForTimeout(600);
 
     const after = await page.evaluate(() => ({
       cls: document.getElementById('lb-diff-normal')?.className ?? '',

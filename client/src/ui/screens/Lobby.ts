@@ -25,7 +25,6 @@ import {
   HARD_UNLOCK_MS,
   MILESTONE_MAX_POINTS,
   MILESTONE_PER_POINT,
-  SESSION_CAP_MS,
 } from '@shared/constants';
 import type { Difficulty, PlayerProfile, RankingRow } from '@shared/types';
 import { auth } from '../../state/storage';
@@ -57,7 +56,12 @@ export interface LobbyHandlers {
   onRanking?: () => void;
   /** 계정 화면의 [로그아웃] — 토큰을 지우고 타이틀로 */
   onLogout?: () => void;
+  /** 협동 — 역할을 골라 매칭 큐에 선다 */
+  onCoopQueue?: (role: CoopRole, sel: LobbySelection) => void;
+  onCoopCancel?: () => void;
 }
+
+export type CoopRole = 'hero' | 'smith';
 
 export interface EpisodeDef {
   id: number;
@@ -77,29 +81,47 @@ export const EPISODES: readonly EpisodeDef[] = [
   {
     id: 1,
     nameKo: '폐허가 된 대장간 지대',
-    bodyKo: '스테이지 3 + 보스 1',
+    bodyKo: '손의 기억 — 벼리는 법',
     open: true,
   },
   {
     id: 2,
     nameKo: '식은 주조로',
-    bodyKo: '엘리트 밀도 상승',
+    bodyKo: '동료의 기억 — 서로의 존재',
     open: false,
     lockKo: '에피소드 1 클리어 후',
   },
   {
     id: 3,
     nameKo: '서리 광맥 어귀',
-    bodyKo: 'Act II 진입부',
+    bodyKo: '전쟁의 기억 — 무명왕과의 싸움',
+    open: false,
+    lockKo: '정식 서비스 로드맵',
+  },
+  {
+    id: 4,
+    nameKo: '재의 왕좌로 가는 길',
+    bodyKo: '죽음의 기억 — 마지막 날의 진실',
+    open: false,
+    lockKo: '정식 서비스 로드맵',
+  },
+  {
+    id: 5,
+    nameKo: '무명의 왕좌',
+    bodyKo: '이름의 기억 — 서로의 이름, 그리고',
     open: false,
     lockKo: '정식 서비스 로드맵',
   },
 ];
 
-// ── 로컬 상수 ─────────────────────────────────
-// GDD §4.1 목표 플레이타임. 밸런싱 값이 아니라 안내 문구라 shared 에 올리지 않았다.
+/** EP2 는 실제로 열린다 — 1 클리어가 조건. 3~5는 로드맵 잠금 */
+function episodeOpen(ep: EpisodeDef, p: PlayerProfile): boolean {
+  if (ep.open) return true;
+  if (ep.id === 2) return p.episodesCleared >= 1;
+  return false;
+}
 
-const FASTEST_CLEAR_MIN = 12;
+// ── 로컬 상수 ─────────────────────────────────
 
 const DIFFICULTY_ORDER: readonly Difficulty[] = ['easy', 'normal', 'hard'];
 
@@ -116,13 +138,9 @@ const DIFFICULTY_UNLOCK_KO: Record<Difficulty, string> = {
   hard: `노말 ${Math.round(HARD_UNLOCK_MS / 60000)}분 내 클리어`,
 };
 
-type Step = 'episode' | 'difficulty' | 'ranking' | 'account';
+type Step = 'episode' | 'ranking' | 'account' | 'coop' | 'matching';
 
 // ── 헬퍼 ──────────────────────────────────────
-
-function minutes(ms: number): number {
-  return Math.round(ms / 60000);
-}
 
 function milestonePct(points: number): string {
   const capped = Math.min(points, MILESTONE_MAX_POINTS);
@@ -142,28 +160,6 @@ function condSpan(textKo: string, met: boolean): string {
   </span>`;
 }
 
-/**
- * 선택 카드. <button> 이 아닌 이유는 파일 상단 주석 참조.
- * 잠긴 카드는 포커스 대상에서 빼되 aria-disabled 로 이유를 남긴다.
- */
-function card(
-  act: string,
-  key: string,
-  opts: { id: string; nameKo: string; subHtml: string; on: boolean; locked: boolean },
-): string {
-  // 이모지(🔒)는 자체 색을 강제해 잠긴 카드가 리스트에서 가장 화려해진다 — 단색 글리프로
-  const mark = opts.locked ? '⊘' : opts.on ? '◆' : '◇';
-  return `<div class="lb-card${opts.locked ? ' is-locked' : ''}" id="${opts.id}"
-    data-act="${act}" data-key="${escapeHtml(key)}"
-    role="button"${opts.locked ? ' aria-disabled="true"' : ` tabindex="0" aria-pressed="${opts.on}"`}>
-    <span class="lb-card__mark" aria-hidden="true">${mark}</span>
-    <span class="lb-card__main">
-      <span class="lb-card__name">${escapeHtml(opts.nameKo)}</span>
-      ${opts.subHtml}
-    </span>
-  </div>`;
-}
-
 /** 하단 바 아이콘. 버튼 카운트를 먹지 않으면서 키보드로 눌린다 */
 function icon(act: string, glyph: string, labelKo: string): string {
   return `<div class="lb-ico" data-act="${act}" role="button" tabindex="0">
@@ -174,38 +170,122 @@ function icon(act: string, glyph: string, labelKo: string): string {
 
 // ── 렌더 조각 ─────────────────────────────────
 
-function episodeBody(sel: LobbySelection): string {
-  const cards = EPISODES.map((ep) =>
-    card('ep', String(ep.id), {
-      id: `lb-ep-${ep.id}`,
-      nameKo: `${ep.id}. ${ep.nameKo}`,
-      subHtml: ep.lockKo
-        ? condSpan(ep.lockKo, false)
-        : `<span class="lb-card__sub">${escapeHtml(ep.bodyKo)}</span>`,
-      on: ep.open && ep.id === sel.episodeId,
-      locked: !ep.open,
-    }),
-  ).join('');
-  return `<div class="lb-list">${cards}</div>`;
+/** 상단 바 — 좌 닉, 우 보석·기억(마일스톤)·☰. "정식 게임" 문법의 그 줄이다 */
+function topBarHtml(data: LobbyData): string {
+  const p = data.profile;
+  return `<div class="lb2-top">
+    <span class="lb2-top__nick" data-act="account" role="button" tabindex="0"
+      aria-label="계정 — 복귀 코드와 로그아웃">
+      ${escapeHtml(data.nick)} <span class="lb-bar__caret" aria-hidden="true">▸</span>
+    </span>
+    <span class="lb2-top__right">
+      <span class="lb2-stat" title="보석 — 준비 중">✦ <b>0</b></span>
+      <span class="lb2-stat" title="기억 — 발견 마일스톤 보너스">기억 <b>${milestonePct(p.milestonePoints)}</b></span>
+      <span class="lb2-burger" data-act="menu" role="button" tabindex="0" aria-label="메뉴">☰</span>
+    </span>
+  </div>`;
 }
 
-function difficultyBody(sel: LobbySelection, p: PlayerProfile): string {
-  const cards = DIFFICULTY_ORDER.map((d) => {
-    const mod = DIFFICULTY_MOD[d];
-    const unlocked = difficultyUnlocked(d, p);
-    return card('diff', d, {
-      id: `lb-diff-${d}`,
-      nameKo: DIFFICULTY_LABEL_KO[d],
-      subHtml: `<span class="lb-card__sub">HP ×${mod.hp.toFixed(1)} · ATK ×${mod.atk.toFixed(1)}</span>
-        <span class="lb-card__sub lb-row">최고 ${tierBadge(mod.maxTier)}</span>
-        ${condSpan(DIFFICULTY_UNLOCK_KO[d], unlocked)}`,
-      on: unlocked && d === sel.difficulty,
-      locked: !unlocked,
-    });
-  }).join('');
+/** 좌측 — 두 영혼. 기본 장비 차림의 대장장이와 용사 */
+function charsHtml(): string {
+  return `<div class="lb2-chars">
+    <figure class="lb2-char">
+      <div class="lb2-char__img lb2-char__img--smith"></div>
+      <figcaption>대장장이</figcaption>
+    </figure>
+    <figure class="lb2-char">
+      <div class="lb2-char__img lb2-char__img--hero"></div>
+      <figcaption>용사</figcaption>
+    </figure>
+  </div>`;
+}
 
-  return `<div class="lb-cols">${cards}</div>
-    ${hintLine(`한 판은 최속 ${FASTEST_CLEAR_MIN}분이면 끝납니다. ${minutes(SESSION_CAP_MS)}분은 상한일 뿐입니다.`, 'plain')}`;
+/** 선택된 에피소드 안에 펼쳐지는 난이도 칩 + 모드 버튼 */
+function diffChips(sel: LobbySelection, p: PlayerProfile): string {
+  const chips = DIFFICULTY_ORDER.map((d) => {
+    const unlocked = difficultyUnlocked(d, p);
+    const on = unlocked && d === sel.difficulty;
+    return `<div class="lb2-diff${on ? ' is-on' : ''}${unlocked ? '' : ' is-locked'}"
+      id="lb-diff-${d}" data-act="diff" data-key="${d}"
+      role="button"${unlocked ? ' tabindex="0"' : ' aria-disabled="true"'}
+      title="${escapeHtml(DIFFICULTY_UNLOCK_KO[d])}">
+      <span>${unlocked ? (on ? '◆' : '◇') : '⊘'}</span>${DIFFICULTY_LABEL_KO[d]}
+    </div>`;
+  }).join('');
+  const mod = DIFFICULTY_MOD[sel.difficulty];
+  return `<div class="lb2-detail">
+    <div class="lb2-diffrow">${chips}
+      <span class="lb2-mod">HP ×${mod.hp.toFixed(1)} · ATK ×${mod.atk.toFixed(1)} · 최고 ${tierBadge(mod.maxTier)}</span>
+    </div>
+    <div class="lb2-modes">
+      ${button('1인 플레이', { variant: 'primary', wide: true, id: 'lb-enter', data: { act: 'enter' } })}
+      ${button('협동 플레이', { id: 'lb-coop', data: { act: 'coop-open' } })}
+    </div>
+  </div>`;
+}
+
+/** 우측 — 에피소드 1~5. 누르면 그 자리에서 난이도·모드가 펼쳐진다 */
+function episodeListHtml(rt: LobbyRuntime): string {
+  const p = rt.data.profile;
+  const rows = EPISODES.map((ep) => {
+    const open = episodeOpen(ep, p);
+    const on = open && ep.id === rt.sel.episodeId;
+    return `<div class="lb2-ep${on ? ' is-on' : ''}${open ? '' : ' is-locked'}"
+      id="lb-ep-${ep.id}" data-act="ep" data-key="${ep.id}"
+      role="button"${open ? ' tabindex="0"' : ' aria-disabled="true"'}>
+      <div class="lb2-ep__head">
+        <span class="lb-card__mark" aria-hidden="true">${open ? (on ? '◆' : '◇') : '⊘'}</span>
+        <span class="lb2-ep__name">${ep.id}. ${escapeHtml(ep.nameKo)}</span>
+        <span class="lb2-ep__sub">${
+          open ? escapeHtml(ep.bodyKo) : condSpan(ep.lockKo ?? '잠김', false)
+        }</span>
+      </div>
+      ${on ? diffChips(rt.sel, p) : ''}
+    </div>`;
+  }).join('');
+  return `<div class="lb2-eps">${rows}</div>`;
+}
+
+function hubHtml(rt: LobbyRuntime): string {
+  return `${topBarHtml(rt.data)}
+    <div class="lb2-main">
+      ${charsHtml()}
+      ${episodeListHtml(rt)}
+    </div>`;
+}
+
+/** 협동 — 역할 선택 */
+function coopBody(): string {
+  return `
+    <p class="u-fs-3 u-ink-2" style="margin:0 0 var(--s-4);line-height:1.7">
+      주문이 온전히 발동한 영혼은 두 몸으로 깨어납니다.<br/>
+      한 사람은 싸우고, 한 사람은 벼립니다 — 어느 쪽 기억을 맡으시겠습니까?
+    </p>
+    <div class="lb-cols">
+      <div class="lb-card" data-act="coop-hero" role="button" tabindex="0" id="lb-role-hero">
+        <span class="lb-card__mark">⚔</span>
+        <span class="lb-card__main">
+          <span class="lb-card__name">용사</span>
+          <span class="lb-card__sub">전투 조작만. 장비는 대장장이가 보내준다</span>
+        </span>
+      </div>
+      <div class="lb-card" data-act="coop-smith" role="button" tabindex="0" id="lb-role-smith">
+        <span class="lb-card__mark">⚒</span>
+        <span class="lb-card__main">
+          <span class="lb-card__name">대장장이</span>
+          <span class="lb-card__sub">용사가 주운 재료로 벼려서 장착까지</span>
+        </span>
+      </div>
+    </div>
+    ${hintLine('인게임 채팅으로 소통합니다. 보이스는 기본 꺼짐 — 채팅 탭에서 켤 수 있습니다.', 'plain')}`;
+}
+
+function matchingBody(rt: LobbyRuntime): string {
+  return `<div class="lb-rank-empty">
+    <div class="lb2-spin" aria-hidden="true">⚒</div>
+    ${escapeHtml(rt.matchingKo)}<br/>
+    <span class="u-fs-2 u-ink-3">상대가 잡히면 바로 시작됩니다</span>
+  </div>`;
 }
 
 /** 최초 발견 랭킹 (결정 2). 각인 수가 곧 점수다 — 최초 발견의 주 보상은 이 순위표다 */
@@ -292,28 +372,6 @@ function accountFoot(): string {
   return `${button('뒤로', { id: 'lb-back', data: { act: 'back' } })}`;
 }
 
-function summary(sel: LobbySelection): string {
-  const ep = EPISODES.find((e) => e.id === sel.episodeId);
-  return `${ep ? `에피소드 ${ep.id}` : '에피소드 —'} · ${DIFFICULTY_LABEL_KO[sel.difficulty]}`;
-}
-
-/** 1단계 하단. 실버튼은 [입장] 하나뿐이고 [난이도]는 링크형이다 */
-function episodeFoot(sel: LobbySelection): string {
-  return `<span class="lb-sum">${escapeHtml(summary(sel))}</span>
-    <span class="u-right lb-foot-right">
-      <div class="lb-link" data-act="to-diff" role="button" tabindex="0">난이도 ▸</div>
-      ${button('입장', { variant: 'primary', wide: true, id: 'lb-enter', data: { act: 'enter' } })}
-    </span>`;
-}
-
-function difficultyFoot(sel: LobbySelection): string {
-  return `${button('뒤로', { id: 'lb-back', data: { act: 'back' } })}
-    <span class="u-right lb-foot-right">
-      <span class="lb-sum">${escapeHtml(summary(sel))}</span>
-      ${button('입장', { variant: 'primary', wide: true, id: 'lb-enter', data: { act: 'enter' } })}
-    </span>`;
-}
-
 /**
  * 하단 바. 대장간·도감·랭킹은 본문에서 빼고 여기로 내렸다.
  * 마일스톤·에너지 같은 수치도 여기 한 줄이다 — 로비의 주인공이 아니다.
@@ -398,16 +456,83 @@ const STYLE = `<style>
 
 .lb-sum { font-size: var(--fs-2); color: var(--ink-3); }
 .lb-foot-right { display: flex; align-items: center; gap: var(--s-3); }
-/* [다음] 자리. 주 버튼이 아니므로 채우지 않되, 테두리는 있어야 "눌린다"가 형태로 읽힌다 */
-.lb-link {
-  display: inline-flex; align-items: center; min-height: 40px;
-  padding: 0 var(--s-4); cursor: pointer;
-  font-size: var(--fs-3); color: var(--ink-2);
-  border-radius: var(--r-3);
-  box-shadow: inset 0 0 0 1px var(--control);
-  transition: color var(--t-1) var(--e-out), background var(--t-1) var(--e-out);
+
+/* ── 허브(정식 게임 메인) — 상단바 + 좌 캐릭터 + 우 에피소드 목록 ── */
+.lb2 { position: absolute; inset: 0; display: flex; flex-direction: column; padding-bottom: 64px; }
+.lb2-top {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: var(--s-3) var(--s-5);
+  background: var(--pit); border-bottom: 1px solid var(--line);
 }
-.lb-link:hover { color: var(--ink); background: var(--raised-hi); }
+.lb2-top__nick {
+  font-size: var(--fs-4); font-weight: 700; color: var(--ink);
+  cursor: pointer; border-radius: var(--r-3); padding: 4px var(--s-2);
+}
+.lb2-top__nick:hover { background: var(--raised-hi); }
+.lb2-top__right { display: flex; align-items: center; gap: var(--s-4); }
+.lb2-stat {
+  font-size: var(--fs-3); color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.lb2-stat b { color: var(--ink); font-family: var(--font-num); }
+.lb2-burger {
+  font-size: var(--fs-5); color: var(--ink-2); cursor: pointer;
+  padding: 2px var(--s-2); border-radius: var(--r-3);
+}
+.lb2-burger:hover { background: var(--raised-hi); color: var(--ink); }
+.lb2-main {
+  flex: 1 1 auto; min-height: 0;
+  display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: var(--s-5); padding: var(--s-5); align-items: stretch;
+}
+.lb2-chars { display: flex; gap: var(--s-4); align-items: stretch; justify-content: center; }
+.lb2-char { margin: 0; flex: 1 1 0; max-width: 190px; display: flex; flex-direction: column; }
+.lb2-char__img {
+  flex: 1 1 auto; min-height: 0; border-radius: var(--r-2);
+  background-color: var(--pit); background-size: contain;
+  background-position: center bottom; background-repeat: no-repeat;
+  box-shadow: var(--sh-carve);
+}
+.lb2-char__img--smith { background-image: url('/story/char-smith.png'); }
+.lb2-char__img--hero { background-image: url('/story/char-hero.png'); }
+.lb2-char figcaption {
+  text-align: center; padding: var(--s-2) 0 0;
+  font-size: var(--fs-3); color: var(--ink-2); letter-spacing: var(--ls-label);
+}
+.lb2-eps { display: flex; flex-direction: column; gap: var(--s-2); overflow-y: auto; min-height: 0; }
+.lb2-ep {
+  border-radius: var(--r-3); background: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--line), var(--sh-plate);
+  padding: var(--s-3) var(--s-4); cursor: pointer;
+  transition: background var(--t-1) var(--e-out), box-shadow var(--t-1) var(--e-out);
+}
+.lb2-ep:hover:not(.is-locked) { background: var(--raised-hi); }
+.lb2-ep.is-on { background: var(--raised-hi); box-shadow: inset 0 0 0 1px var(--brass), var(--sh-plate); }
+.lb2-ep.is-locked { cursor: default; box-shadow: var(--sh-carve); }
+.lb2-ep.is-locked .lb2-ep__name, .lb2-ep.is-locked .lb2-ep__sub { opacity: 0.4; }
+.lb2-ep.is-locked .lb-cond { opacity: 1; }
+.lb2-ep__head { display: flex; align-items: baseline; gap: var(--s-3); min-width: 0; }
+.lb2-ep__name { font-size: var(--fs-4); font-weight: 700; color: var(--ink); white-space: nowrap; }
+.lb2-ep__sub {
+  font-size: var(--fs-2); color: var(--ink-3);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.lb2-detail { margin-top: var(--s-3); padding-top: var(--s-3); border-top: 1px solid var(--line); }
+.lb2-diffrow { display: flex; align-items: center; gap: var(--s-2); flex-wrap: wrap; }
+.lb2-diff {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 7px var(--s-3); border-radius: var(--r-3); cursor: pointer;
+  font-size: var(--fs-3); font-weight: 700; color: var(--ink-2);
+  box-shadow: inset 0 0 0 1px var(--control);
+}
+.lb2-diff:hover:not(.is-locked) { background: var(--raised-hi); color: var(--ink); }
+.lb2-diff.is-on { color: var(--ink); box-shadow: inset 0 0 0 1px var(--brass); background: var(--raised-hi); }
+.lb2-diff.is-locked { cursor: default; opacity: 0.4; }
+.lb2-mod { margin-left: auto; font-size: var(--fs-2); color: var(--ink-3); display: inline-flex; gap: 6px; align-items: center; }
+.lb2-modes { display: flex; gap: var(--s-3); margin-top: var(--s-3); }
+.lb2-spin { font-size: 34px; animation: lb2spin 1.6s ease-in-out infinite; margin-bottom: var(--s-3); }
+@keyframes lb2spin { 0%,100% { transform: rotate(-14deg); } 50% { transform: rotate(14deg); } }
+@media (max-width: 820px) { .lb2-main { grid-template-columns: 1fr; } .lb2-chars { display: none; } }
 
 .lb-bar {
   position: fixed; left: 0; right: 0; bottom: 0;
@@ -508,6 +633,8 @@ interface LobbyRuntime {
   rankingError: boolean;
   /** 로그아웃 2단 확인 — 첫 클릭은 경고, 두 번째가 실행 */
   logoutArmed: boolean;
+  /** 협동 매칭 대기 상태 문구 (matching 스텝) */
+  matchingKo: string;
 }
 
 let runtime: LobbyRuntime | null = null;
@@ -528,30 +655,38 @@ function render(): void {
   const focusId = active instanceof HTMLElement ? active.id : '';
 
   const panelHtml =
-    step === 'episode'
-      ? panel('에피소드', episodeBody(sel), {
-          subtitle: `1 / ${EPISODES.length} 개방 · 최속 클리어 ${FASTEST_CLEAR_MIN}분`,
-          footerHtml: episodeFoot(sel),
+    step === 'ranking'
+      ? panel('최초 발견 랭킹', rankingBody(runtime), {
+          subtitle: '처음 벼려낸 사람의 이름이 남는다 · 기억을 가장 많이 되찾은 자들',
+          footerHtml: rankingFoot(),
         })
-      : step === 'ranking'
-        ? panel('최초 발견 랭킹', rankingBody(runtime), {
-            subtitle: '처음 벼려낸 사람의 이름이 남는다',
-            footerHtml: rankingFoot(),
+      : step === 'account'
+        ? panel('계정', accountBody(runtime), {
+            subtitle: '복귀 코드 · 로그아웃',
+            footerHtml: accountFoot(),
           })
-        : step === 'account'
-          ? panel('계정', accountBody(runtime), {
-              subtitle: '복귀 코드 · 로그아웃',
-              footerHtml: accountFoot(),
+        : step === 'coop'
+          ? panel('협동 플레이', coopBody(), {
+              subtitle: `에피소드 ${sel.episodeId} · ${DIFFICULTY_LABEL_KO[sel.difficulty]}`,
+              footerHtml: `${button('뒤로', { id: 'lb-back', data: { act: 'back' } })}`,
             })
-          : panel('난이도', difficultyBody(sel, data.profile), {
-              subtitle: `에피소드 ${sel.episodeId}`,
-              footerHtml: difficultyFoot(sel),
-            });
+          : step === 'matching'
+            ? panel('매칭 중', matchingBody(runtime), {
+                subtitle: '두 영혼이 만나는 중',
+                footerHtml: `${button('취소', { id: 'lb-back', data: { act: 'coop-cancel' } })}`,
+              })
+            : ''; // episode = 허브 레이아웃 (패널이 아니다)
 
-  const html = `${STYLE}
-    <div class="lb-wrap">${panelHtml}</div>
-    ${bottomBar(data)}
-    <div class="lb-toasts" id="lb-toasts"></div>`;
+  const html =
+    step === 'episode'
+      ? `${STYLE}
+        <div class="lb2">${hubHtml(runtime)}</div>
+        ${bottomBar(data)}
+        <div class="lb-toasts" id="lb-toasts"></div>`
+      : `${STYLE}
+        <div class="lb-wrap">${panelHtml}</div>
+        ${bottomBar(data)}
+        <div class="lb-toasts" id="lb-toasts"></div>`;
 
   const node = overlay.open(html);
   if (!node) return;
@@ -592,7 +727,6 @@ function dispatch(target: HTMLElement): void {
       const id = Number(target.dataset.key);
       if (!Number.isFinite(id)) return;
       runtime.sel = normalize({ ...runtime.sel, episodeId: id }, runtime.data);
-      runtime.step = 'difficulty';
       render();
       return;
     }
@@ -603,8 +737,29 @@ function dispatch(target: HTMLElement): void {
       render();
       return;
     }
-    case 'to-diff':
-      runtime.step = 'difficulty';
+    case 'menu':
+      lobbyToast('메뉴는 준비 중입니다.');
+      return;
+    case 'coop-open':
+      runtime.step = 'coop';
+      render();
+      return;
+    case 'coop-hero':
+    case 'coop-smith': {
+      const role: CoopRole = target.dataset.act === 'coop-hero' ? 'hero' : 'smith';
+      if (!runtime.handlers.onCoopQueue) {
+        lobbyToast('협동 매칭은 준비 중입니다.');
+        return;
+      }
+      runtime.step = 'matching';
+      runtime.matchingKo = role === 'hero' ? '대장장이를 기다리는 중…' : '용사를 기다리는 중…';
+      render();
+      runtime.handlers.onCoopQueue(role, { ...runtime.sel });
+      return;
+    }
+    case 'coop-cancel':
+      runtime.handlers.onCoopCancel?.();
+      runtime.step = 'episode';
       render();
       return;
     case 'back':
@@ -686,6 +841,7 @@ export function openLobby(
     rankingRows: null,
     rankingError: false,
     logoutArmed: false,
+    matchingKo: '',
   };
   render();
 }
@@ -711,6 +867,20 @@ export function updateRanking(rows: RankingRow[] | 'error'): void {
   if (!runtime || runtime.step !== 'ranking') return; // 기다리다 나갔으면 조용히 버린다
   if (rows === 'error') runtime.rankingError = true;
   else runtime.rankingRows = rows;
+  render();
+}
+
+/** 매칭 화면의 상태 문구 갱신 (실패·재시도 등). 매칭 화면이 아니면 무시 */
+export function setMatchingStatus(ko: string): void {
+  if (!runtime || runtime.step !== 'matching') return;
+  runtime.matchingKo = ko;
+  render();
+}
+
+/** 매칭 실패/취소 후 허브로 되돌린다 */
+export function backToHub(): void {
+  if (!runtime) return;
+  runtime.step = 'episode';
   render();
 }
 

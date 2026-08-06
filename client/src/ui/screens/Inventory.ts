@@ -1047,6 +1047,8 @@ export function openInventory(opts: InventoryOpts = {}): void {
 
   escHandler = (ev: KeyboardEvent): void => {
     if (ev.key !== 'Escape') return;
+    // 인게임 도크에서는 ESC 가 일시정지 메뉴의 것이다
+    if (document.body.classList.contains('stage-dock')) return;
     closeInventory();
     opts.onClose?.();
   };

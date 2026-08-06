@@ -56,10 +56,12 @@ import {
   stageMultipliers,
 } from '../entities/MobSpawner';
 import { reportRunComplete } from '../net/api';
+import { type PartyEvent, partyClient } from '../net/party';
 import { Effects } from '../render/Effects';
 import { onEquipmentChange, setGear } from '../state/equipment';
 import { hud } from '../ui/Hud';
 import { overlay } from '../ui/Overlay';
+import { mountChat, unmountChat } from '../ui/chat';
 import type { ItemView } from '../ui/components';
 import { MOCK_ARCHETYPES, MOCK_ITEMS } from '../ui/mockData';
 import { closeForge, forgeInventory, isForgeOpen, openForge } from '../ui/screens/Forge';
@@ -143,6 +145,8 @@ export interface StageEnter {
   weaponClass?: WeaponClass;
   /** 이 런에서 벼린 횟수. §9.4 온보딩 보정(첫 3회 발견 확정) 판정에 쓴다 */
   forgeCount?: number;
+  /** 협동 — 매칭된 대장장이 닉. 있으면 용사 역할로 돈다 (기획 §7) */
+  coopPartner?: string;
 }
 
 interface MobDeathEvent {
@@ -391,6 +395,14 @@ export class StageScene extends Phaser.Scene {
   private weaponClass: WeaponClass = 'sword';
   private carriedHp: number | null = null;
   private forgeCount = 0;
+  /** 협동 — 매칭된 대장장이 닉. null 이면 1인 모드 */
+  private coopPartner: string | null = null;
+  /** 우측 상시 도크가 지금 보여주는 화면 */
+  private dock: 'inv' | 'forge' = 'inv';
+  /** ESC 설정 메뉴 */
+  private menuOpen = false;
+  private menuObjects: Phaser.GameObjects.GameObject[] = [];
+  private offPartyStage: (() => void) | null = null;
 
   // 전투 상태
   private stats: Stats = { ...PLAYER_BASE };
@@ -442,6 +454,8 @@ export class StageScene extends Phaser.Scene {
 
   init(data: StageEnter): void {
     this.nick = data?.nick ?? this.nick ?? '이름 없음';
+    // 협동 — 파트너 닉이 오면 이 판은 용사 역할이다. 스테이지 넘김(restart)에도 유지된다
+    this.coopPartner = data?.coopPartner ?? this.coopPartner ?? null;
     this.difficulty = data?.difficulty ?? 'normal';
     this.stageIndex = Phaser.Math.Clamp(data?.stageIndex ?? 0, 0, STAGES.length - 1);
     this.stageClearCount = data?.stageClearCount ?? 0;
@@ -746,12 +760,23 @@ export class StageScene extends Phaser.Scene {
     this.keys = this.input.keyboard!.addKeys('A,D,W,J,K,R,SPACE,SHIFT,ENTER') as Keys;
 
     const kb = this.input.keyboard;
-    kb?.on('keydown-I', () => this.toggleInventory());
-    kb?.on('keydown-F', () => this.openForgeUi());
-    kb?.on('keydown-ESC', () => {
-      if (overlay.isOpen()) return;
-      this.scene.start('Lobby', { nick: this.nick });
-    });
+    // I/F 는 우측 도크 **전환**이다 — 게임은 멈추지 않는다 (260806 개편)
+    kb?.on('keydown-I', () => this.showDock('inv'));
+    kb?.on('keydown-F', () => this.showDock('forge'));
+    // ESC 는 바로 나가지 않는다 — 설정 메뉴(이어하기/설정/끝내기)
+    kb?.on('keydown-ESC', () => this.toggleMenu());
+
+    // 우측 상시 도크 (4:2). 로비로 나갈 때 SHUTDOWN 에서 되돌린다
+    document.body.classList.add('stage-dock');
+    this.showDock('inv');
+
+    // 협동 — 용사 역할. 대장장이의 장비가 SSE 로 흘러들어온다
+    if (this.coopPartner !== null) {
+      partyClient.connect();
+      this.offPartyStage = partyClient.on(this.onPartyStage);
+      if (!document.getElementById('coop-chat')) mountChat(this.coopPartner);
+      hud.notify(`협동 시작 — 대장간은 ${this.coopPartner} 이(가) 맡는다`);
+    }
 
     // 인벤에서 착용을 바꾸면 그 즉시 전투 수치가 갈린다 (E9)
     this.offEquipment = onEquipmentChange((c) => {
@@ -771,36 +796,66 @@ export class StageScene extends Phaser.Scene {
       kb?.off('keydown-ESC');
       this.offEquipment?.();
       this.offEquipment = null;
+      // ⚠ 스테이지 넘김(restart)도 SHUTDOWN 을 지난다 — 파티 연결은 끊지 않는다.
+      //   채팅 위젯도 그대로 둔다. 진짜 퇴장은 quitToLobby() 가 정리한다.
+      this.offPartyStage?.();
+      this.offPartyStage = null;
+      this.closeMenu();
+      document.body.classList.remove('stage-dock');
       closeInventory();
       if (isForgeOpen()) closeForge();
+      overlay.close();
       hud.unmount();
     });
   }
 
-  /** 전투 중 인벤토리를 열면 판이 멈춘다 — 열어둔 채 맞아 죽으면 안 된다 */
-  private toggleInventory(): void {
-    if (overlay.isOpen() || this.mode !== 'play') return;
-    this.scene.pause();
-    openInventory({
-      viewerNick: this.nick,
-      items: this.lootedItems(),
-      equipped: this.gearUids(),
-      onClose: () => {
-        if (this.scene.isPaused()) this.scene.resume();
-      },
-    });
-  }
+  /** 협동 이벤트 — 장비 수신·상대 이탈 */
+  private readonly onPartyStage = (ev: PartyEvent): void => {
+    if (ev.type === 'equip') {
+      const item = (ev.payload as { item?: ItemView })?.item;
+      if (!item) return;
+      if (!this.collected.some((v) => v.instance.uid === item.instance.uid)) {
+        this.collected.push(item);
+      }
+      if (this.tryEquip(item)) {
+        hud.notify(`대장장이가 「${item.archetype.name}」 을 보냈다 — 장착`);
+      } else {
+        hud.notify(`대장장이가 「${item.archetype.name}」 을 보냈다`);
+      }
+      this.refreshDock();
+    } else if (ev.type === 'partner-left') {
+      // 협동 중 상대가 나가면 1인 모드로 전환된다 (기획 §7)
+      this.coopPartner = null;
+      unmountChat();
+      partyClient.disconnect();
+      hud.notify('대장장이가 떠났다 — 1인 모드로 전환. F 로 직접 벼릴 수 있다');
+    }
+  };
 
   /**
-   * ★ 인게임 대장간 (F) — GDD §3 코어 루프.
+   * ★ 우측 상시 도크 (260806 개편) — 인게임 4 : 인벤·대장간 2.
    *
-   * 대장간이 로비에만 있으면 "스테이지 클리어 → 더 강한 장비 제작 → 다음 스테이지"가
-   * 성립하지 않는다. 한 번 던전에 들어가면 나올 때까지 아무것도 못 만들기 때문이다.
-   * 그래서 인벤토리와 똑같이 씬을 멈추고 열고, 닫으면 이어서 싸운다(재시작 아님).
+   * 예전에는 I/F 가 씬을 **멈추고** 전체 모달을 띄웠다. 이제 도크는 항상 떠 있고
+   * I/F 는 내용을 갈아끼울 뿐이다 — 게임은 절대 멈추지 않는다. 열어둔 채 맞을 수
+   * 있으므로, 벼리는 타이밍 자체가 실력이 된다.
    */
-  private openForgeUi(): void {
-    if (overlay.isOpen()) return;
+  private showDock(kind: 'inv' | 'forge'): void {
     if (this.mode === 'dead') return;
+    if (kind === 'forge' && this.coopPartner !== null) {
+      hud.notify('대장간은 대장장이가 맡고 있다 — 주운 재료는 자동으로 전달된다');
+      return;
+    }
+
+    this.dock = kind;
+    if (kind === 'inv') {
+      openInventory({
+        viewerNick: this.nick,
+        items: this.lootedItems(),
+        equipped: this.gearUids(),
+        onClose: () => this.showDock('inv'), // 도크는 비지 않는다 — 닫기 = 인벤으로
+      });
+      return;
+    }
 
     // undefined 면 Forge 가 목데이터로 떨어진다. 실제로 주운 게 있으면 그것만 보여야
     // "이번 판에서 주운 것으로 만든다"는 규칙이 화면에서 읽힌다(체크리스트 D4).
@@ -813,7 +868,6 @@ export class StageScene extends Phaser.Scene {
       counts[v.instance.uid] = (counts[v.instance.uid] ?? 0) + 1;
     }
 
-    if (!this.scene.isPaused()) this.scene.pause();
     openForge({
       nick: this.nick,
       inventory: looted,
@@ -823,9 +877,125 @@ export class StageScene extends Phaser.Scene {
       onClose: () => {
         // 녹여 없앤 재료·새로 나온 장비를 런 인벤토리에 그대로 반영한다.
         if (looted) this.collected = forgeInventory();
-        if (this.scene.isPaused()) this.scene.resume();
+        this.showDock('inv');
       },
     });
+  }
+
+  /** 픽업·원격 장착으로 인벤이 변했을 때 도크를 최신으로. 벼리는 중에는 건드리지 않는다 */
+  private refreshDock(): void {
+    if (this.dock === 'inv' && this.mode === 'play' && !this.menuOpen) {
+      this.showDock('inv');
+    }
+  }
+
+  // ── ESC 설정 메뉴 — 이어하기 / 설정 / 끝내기 ──
+
+  private toggleMenu(): void {
+    if (this.menuOpen) {
+      this.closeMenu();
+      return;
+    }
+    // 사망·클리어 카드 위에서는 기존처럼 곧장 로비로
+    if (this.mode !== 'play') {
+      this.quitToLobby();
+      return;
+    }
+    this.menuOpen = true;
+    this.physics.pause();
+    this.drawMenu('main');
+  }
+
+  private closeMenu(): void {
+    for (const o of this.menuObjects) o.destroy();
+    this.menuObjects = [];
+    if (this.menuOpen && this.mode === 'play') this.physics.resume();
+    this.menuOpen = false;
+  }
+
+  private quitToLobby(): void {
+    if (this.coopPartner !== null) {
+      partyClient.leave();
+      unmountChat();
+      partyClient.disconnect();
+    }
+    this.scene.start('Lobby', { nick: this.nick });
+  }
+
+  private drawMenu(page: 'main' | 'settings'): void {
+    for (const o of this.menuObjects) o.destroy();
+    this.menuObjects = [];
+
+    const v = this.cameras.main.worldView;
+    const cx = v.centerX;
+    const cy = v.centerY;
+
+    const scrim = this.add
+      .rectangle(v.centerX, v.centerY, v.width + 4, v.height + 4, 0x0b0a08)
+      .setAlpha(0.6)
+      .setDepth(400);
+    const g = this.add.graphics().setDepth(401);
+    g.fillStyle(0x0b0a08, 0.96);
+    g.fillRoundedRect(cx - 190, cy - 130, 380, 260, 12);
+    g.lineStyle(2, 0x5a4e3d, 1);
+    g.strokeRoundedRect(cx - 190, cy - 130, 380, 260, 12);
+    this.menuObjects.push(scrim, g);
+
+    const title = this.add
+      .text(cx, cy - 96, page === 'main' ? '일시 정지' : '설정', {
+        fontFamily: 'system-ui, "Malgun Gothic", sans-serif',
+        fontSize: '22px',
+        color: '#f0c86a',
+      })
+      .setOrigin(0.5)
+      .setDepth(402);
+    this.menuObjects.push(title);
+
+    const item = (y: number, label: string, onUp: () => void): void => {
+      const t = this.add
+        .text(cx, y, label, {
+          fontFamily: 'system-ui, "Malgun Gothic", sans-serif',
+          fontSize: '17px',
+          color: '#e8e3da',
+          backgroundColor: '#1b1512',
+          padding: { x: 26, y: 9 },
+        })
+        .setOrigin(0.5)
+        .setDepth(402)
+        .setInteractive({ useHandCursor: true });
+      t.on('pointerover', () => t.setColor('#ffd9a0'));
+      t.on('pointerout', () => t.setColor('#e8e3da'));
+      t.on('pointerup', onUp);
+      this.menuObjects.push(t);
+    };
+
+    if (page === 'main') {
+      item(cy - 40, '이어하기  (ESC)', () => this.closeMenu());
+      item(cy + 12, '설    정', () => this.drawMenu('settings'));
+      item(
+        cy + 64,
+        this.coopPartner !== null ? '끝내기 — 협동 종료 후 로비로' : '끝내기 — 로비로',
+        () => this.quitToLobby(),
+      );
+    } else {
+      const info = this.add
+        .text(
+          cx,
+          cy - 22,
+          '사운드 — 준비 중\n보이스 — 협동 채팅의 🎙 버튼 (기본 꺼짐)\n조작 — ←→ 이동 · Space 점프 · J 공격 · K 대시',
+          {
+            fontFamily: 'system-ui, "Malgun Gothic", sans-serif',
+            fontSize: '14px',
+            color: '#b3a896',
+            align: 'center',
+            lineSpacing: 10,
+          },
+        )
+        .setOrigin(0.5)
+        .setDepth(402);
+      this.menuObjects.push(info);
+      item(cy + 74, '← 뒤로', () => this.drawMenu('main'));
+    }
   }
 
   /** 벼려낸 물건은 그 자리에서 쓸 수 있어야 한다. 로비까지 들고 가면 루프가 또 끊긴다 */
@@ -861,7 +1031,7 @@ export class StageScene extends Phaser.Scene {
     t.setInteractive({ useHandCursor: true });
     t.on('pointerover', () => t.setColor('#ffd9a0'));
     t.on('pointerout', () => t.setColor('#f0c86a'));
-    t.on('pointerup', () => this.openForgeUi());
+    t.on('pointerup', () => this.showDock('forge'));
     this.forgePrompt = t;
   }
 
@@ -1108,6 +1278,9 @@ export class StageScene extends Phaser.Scene {
 
   private pickup(item: ItemView): void {
     this.collected.push(item);
+    // 협동 — 주운 것은 대장장이의 화로로도 흘러간다 (기획 §7)
+    if (this.coopPartner !== null) partyClient.sendDrop(item);
+    this.refreshDock();
     this.fx.dropPop(this.player.x, this.player.y - 18, TIER_COLOR[item.instance.tier]);
 
     if (item.archetype.kind === 'material') {
@@ -1290,6 +1463,9 @@ export class StageScene extends Phaser.Scene {
   update(time: number, delta: number): void {
     this.fx.update(time, delta);
     this.pinCornerHint();
+
+    // ESC 메뉴가 떠 있으면 세계가 멈춘다 — 입력도 투사체도 여기서 끊는다
+    if (this.menuOpen) return;
 
     if (this.mode !== 'play') {
       if (this.mode === 'dead' && Phaser.Input.Keyboard.JustDown(this.keys.R)) this.retry();

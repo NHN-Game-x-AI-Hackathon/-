@@ -19,11 +19,14 @@ test('모든 화면 캡처', async ({ page }) => {
   await page.locator('#nick').fill('벼름');
   await page.locator('#go').click();
   await page.locator('#intro-skip').waitFor({ state: 'visible', timeout: 20_000 });
-  await page.waitForTimeout(1600); // 1비트: 분할 화면 + 독백
-  await page.screenshot({ path: `${DIR}/16-인트로-분할.png` });
+  await page.locator('#intro-stage').click(); // → 2비트: 프롤로그 (망치질)
+  await page.waitForTimeout(900);
+  await page.screenshot({ path: `${DIR}/16-인트로-프롤로그.png` });
+  for (let i = 0; i < 8; i++) await page.locator('#intro-stage').click(); // → 10비트: 좌측 포커스
+  await page.waitForTimeout(1200);
+  await page.screenshot({ path: `${DIR}/19-인트로-포커스.png` });
   await page.locator('#intro-stage').click();
-  await page.locator('#intro-stage').click();
-  await page.locator('#intro-stage').click(); // 4비트: 銘 + [깨어나기]
+  await page.locator('#intro-stage').click(); // → 12비트: 銘 + [깨어나기]
   await page.waitForTimeout(1100);
   await page.screenshot({ path: `${DIR}/17-인트로-엔딩.png` });
   await page.locator('#intro-done').click();
@@ -32,9 +35,10 @@ test('모든 화면 캡처', async ({ page }) => {
   await page.locator('#lb-enter').waitFor({ state: 'visible', timeout: 15_000 });
   await page.waitForTimeout(700);
   await page.screenshot({ path: `${DIR}/02-로비-에피소드.png` });
-  await page.evaluate(() => document.querySelector<HTMLElement>('[data-act="to-diff"]')?.click());
+  // 03 — 협동 역할 선택 (난이도는 02 허브에 인라인으로 이미 찍힌다)
+  await page.evaluate(() => document.querySelector<HTMLElement>('#lb-coop')?.click());
   await page.waitForTimeout(500);
-  await page.screenshot({ path: `${DIR}/03-로비-난이도.png` });
+  await page.screenshot({ path: `${DIR}/03-협동-역할선택.png` });
   await page.evaluate(() => document.querySelector<HTMLElement>('#lb-back')?.click());
   await page.waitForTimeout(400);
 
@@ -65,15 +69,20 @@ test('모든 화면 캡처', async ({ page }) => {
   await page.waitForTimeout(250);
   await page.screenshot({ path: `${DIR}/05-인게임-전투.png` });
 
-  // 6·7. 인벤토리
+  // 18. ESC 일시정지 메뉴 (이어하기/설정/끝내기)
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(600);
+  await page.screenshot({ path: `${DIR}/18-일시정지.png` });
+  await page.keyboard.press('Escape'); // 이어하기
+  await page.waitForTimeout(400);
+
+  // 6·7. 인벤토리 (우측 상시 도크 — 게임은 계속 돈다)
   await page.keyboard.press('i');
   await page.waitForTimeout(1100);
   await page.screenshot({ path: `${DIR}/06-인벤-장비.png` });
   await page.evaluate(() => document.querySelector<HTMLElement>('[data-tab="worn"]')?.click());
   await page.waitForTimeout(600);
   await page.screenshot({ path: `${DIR}/07-인벤-착용.png` });
-  await page.keyboard.press('Escape');
-  await page.waitForTimeout(800);
 
   // 8~10. 대장간 — 재료 / 확인(미리보기 물음표) / 실패 결과(데모)
   await page.keyboard.press('f');
@@ -108,7 +117,7 @@ test('모든 화면 캡처', async ({ page }) => {
   });
   await page.waitForTimeout(7500);
   await page.screenshot({ path: `${DIR}/10-대장간-실패결과.png` });
-  await page.keyboard.press('Escape');
+  await page.keyboard.press('i'); // 도크를 인벤으로 되돌린다 (ESC 는 이제 일시정지)
   await page.waitForTimeout(800);
 
   // 11·12. 사망 / 클리어 카드 (씬 내부 호출 — 연출 확인용)

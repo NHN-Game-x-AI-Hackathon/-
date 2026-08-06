@@ -4,6 +4,7 @@ import { llmEnabled } from './ai/client';
 import { getDb } from './db/index';
 import { authRoutes } from './routes/auth';
 import { forgeRoutes } from './routes/forge';
+import { partyRoutes } from './routes/party';
 import { runRoutes } from './routes/run';
 
 /**
@@ -27,6 +28,7 @@ app.get('/health', async () => ({
 await app.register(authRoutes);
 await app.register(forgeRoutes);
 await app.register(runRoutes);
+await app.register(partyRoutes);
 
 /** TODO(P2): GET /api/droppool · /api/archetype/:id */
 

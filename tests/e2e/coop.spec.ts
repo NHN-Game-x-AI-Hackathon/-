@@ -1,0 +1,77 @@
+import { expect, test } from '@playwright/test';
+import { skipIntroIfShown } from './helpers';
+
+/**
+ * 협동 모드 (기획 §7) — 실제 두 브라우저(두 계정)로 왕복 검증한다.
+ * 매칭 → 역할 분리(용사 스테이지 / 대장장이 화로) → 채팅 중계 → 이탈 시 1인 전환.
+ * 드랍→원격장착 릴레이는 채팅과 같은 SSE 경로라 채팅이 곧 회귀 방증이다.
+ */
+
+test('[C1] 협동 — 매칭·역할 분리·채팅·이탈 시 1인 전환', async ({ browser }) => {
+  test.setTimeout(90_000);
+
+  const ctxHero = await browser.newContext();
+  const ctxSmith = await browser.newContext();
+  const hero = await ctxHero.newPage();
+  const smith = await ctxSmith.newPage();
+
+  // 두 게스트 계정
+  for (const p of [hero, smith]) {
+    await p.goto('/');
+    await p.locator('#guest').waitFor({ state: 'visible', timeout: 15_000 });
+    await p.locator('#guest').click();
+    await skipIntroIfShown(p);
+    await p.locator('#lb-enter').waitFor({ state: 'visible', timeout: 20_000 });
+  }
+
+  // 용사가 먼저 큐에 → 대장장이가 들어오면 즉시 매칭
+  await hero.locator('#lb-coop').click();
+  await hero.locator('#lb-role-hero').click();
+  await expect(hero.getByText('대장장이를 기다리는 중')).toBeVisible({ timeout: 5000 });
+
+  await smith.locator('#lb-coop').click();
+  await smith.locator('#lb-role-smith').click();
+
+  // 매칭 결과 — 용사는 전투(채팅 위젯 + 캔버스), 대장장이는 화로(#forge-root)
+  await hero.waitForSelector('#coop-chat', { timeout: 15_000 });
+  await smith.waitForSelector('#coop-chat', { timeout: 15_000 });
+  await smith.waitForSelector('#forge-root', { timeout: 10_000 });
+
+  // 용사의 F 는 잠겨 있어야 한다 — 대장간은 대장장이의 것
+  await hero.keyboard.press('f');
+  await hero.waitForTimeout(700);
+  const heroDock = await hero.evaluate(() =>
+    (document.getElementById('ui-overlay')?.textContent ?? '').slice(0, 400),
+  );
+  expect(
+    heroDock.includes('벼 리 기') || heroDock.includes('재료 넣기'),
+    '용사인데 대장간이 열렸다',
+  ).toBe(false);
+
+  // 채팅 중계 — 대장장이 → 용사
+  await smith.locator('#chat-input').fill('첫 재료 기다린다');
+  await smith.locator('#chat-form button[type="submit"]').click();
+  await expect(hero.locator('#chat-log')).toContainText('첫 재료 기다린다', { timeout: 8000 });
+
+  // 반대 방향 — 용사 → 대장장이
+  await hero.locator('#chat-input').fill('슬라임 구역 진입');
+  await hero.locator('#chat-form button[type="submit"]').click();
+  await expect(smith.locator('#chat-log')).toContainText('슬라임 구역 진입', { timeout: 8000 });
+
+  // 대장장이 이탈 → 용사는 1인 모드로 전환, F 가 풀린다
+  await smith.evaluate(() => {
+    const b = [...document.querySelectorAll<HTMLElement>('[data-act="close"]')].pop();
+    b?.click();
+  });
+  await hero.waitForSelector('#coop-chat', { state: 'detached', timeout: 10_000 });
+
+  await hero.keyboard.press('f');
+  await hero.waitForTimeout(900);
+  const soloDock = await hero.evaluate(() =>
+    (document.getElementById('ui-overlay')?.textContent ?? '').slice(0, 400),
+  );
+  expect(soloDock, '1인 전환 후에도 대장간이 잠겨 있다').toContain('대장간');
+
+  await ctxHero.close();
+  await ctxSmith.close();
+});

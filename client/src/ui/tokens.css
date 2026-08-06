@@ -238,6 +238,158 @@ body {
   inset: 0;
 }
 
+/* ── 인게임 4:2 상시 도크 — 좌 전투, 우 인벤·대장간. I/F 는 전환이지 정지가 아니다 ── */
+body.stage-dock #app {
+  display: flex;
+}
+body.stage-dock #game-canvas {
+  position: relative;
+  inset: auto;
+  flex: 4 1 0;
+  min-width: 0;
+  height: 100%;
+}
+body.stage-dock #ui-overlay {
+  position: relative;
+  inset: auto;
+  flex: 2 1 0;
+  min-width: 340px;
+  max-width: 560px;
+  height: 100%;
+  display: block; /* 항시 표시 — open 클래스와 무관 */
+  background: var(--pit);
+  backdrop-filter: none;
+  border-left: 1px solid var(--line);
+  padding: var(--s-3);
+  overflow: auto;
+}
+body.stage-dock #ui-overlay .panel {
+  max-height: none;
+  min-height: 100%;
+  box-shadow: none;
+}
+body.stage-dock #ui-overlay .lb-toasts {
+  position: absolute;
+}
+/* HUD 는 #app 전체에 깔린다 — 도크 모드에선 게임 영역(좌 4)만 덮어야 진행도가 안 가려진다 */
+body.stage-dock #hud-layer {
+  right: clamp(340px, 33.34vw, 560px);
+}
+
+/* ── 협동 채팅 위젯 — 오버레이와 독립, 좌하단 고정 ── */
+#coop-chat {
+  position: fixed;
+  left: var(--s-3);
+  bottom: var(--s-3);
+  z-index: 300;
+  width: min(320px, 42vw);
+  display: flex;
+  flex-direction: column;
+  background: rgba(13, 11, 9, 0.92);
+  border: 1px solid var(--line);
+  border-radius: var(--r-3);
+  overflow: hidden;
+}
+#coop-chat .chat-head {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  padding: 6px var(--s-3);
+  background: var(--pit);
+  border-bottom: 1px solid var(--line);
+}
+#coop-chat .chat-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: var(--fs-2);
+  font-weight: 700;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#coop-chat .chat-head button {
+  border: 1px solid var(--control);
+  background: none;
+  color: var(--ink-2);
+  border-radius: var(--r-3);
+  font-size: var(--fs-1);
+  padding: 3px 8px;
+  cursor: pointer;
+}
+#coop-chat .chat-head button:hover {
+  color: var(--ink);
+}
+#coop-chat .chat-log {
+  height: 140px;
+  overflow-y: auto;
+  padding: var(--s-2) var(--s-3);
+  font-size: var(--fs-2);
+  line-height: 1.6;
+  color: var(--ink-2);
+}
+#coop-chat .chat-row {
+  margin-bottom: 3px;
+  word-break: break-all;
+}
+#coop-chat .chat-from {
+  color: var(--ink);
+}
+#coop-chat .chat-sys {
+  color: var(--ink-3);
+  font-style: normal;
+}
+#coop-chat .chat-form {
+  display: flex;
+  gap: 6px;
+  padding: 6px;
+  border-top: 1px solid var(--line);
+}
+#coop-chat .chat-form input {
+  flex: 1 1 auto;
+  min-width: 0;
+  background: var(--pit);
+  border: 1px solid var(--line);
+  border-radius: var(--r-3);
+  color: var(--ink);
+  font-size: var(--fs-2);
+  padding: 6px 9px;
+  outline: none;
+}
+#coop-chat .chat-form button {
+  border: 1px solid var(--control);
+  background: none;
+  color: var(--ink-2);
+  border-radius: var(--r-3);
+  font-size: var(--fs-2);
+  padding: 0 10px;
+  cursor: pointer;
+}
+#coop-chat.is-folded .chat-log,
+#coop-chat.is-folded .chat-form {
+  display: none;
+}
+
+/* 모바일도 가로가 기본이다 — 세로로 들면 돌려달라고 말한다 */
+#rotate-hint {
+  display: none;
+}
+@media (orientation: portrait) and (max-width: 820px) {
+  #rotate-hint {
+    display: flex;
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    background: #080605;
+    color: var(--ink-2);
+    font-size: var(--fs-5);
+    line-height: 2;
+  }
+}
+
 /* UI는 Phaser가 아니라 HTML 오버레이로 만든다 (개발문서/01 §2.2) */
 #ui-overlay {
   position: absolute;
