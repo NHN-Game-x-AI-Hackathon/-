@@ -54,7 +54,14 @@ export class LobbyScene extends Phaser.Scene {
       onForge: () => this.openForgeScreen(),
       onCodex: () => this.openCodexScreen(),
       onRanking: () => this.openRankingScreen(),
+      onLogout: () => this.logout(),
     });
+  }
+
+  /** 토큰을 지우고 타이틀로. 서버에 세션 개념이 없으므로 로컬 삭제가 곧 로그아웃이다 */
+  private logout(): void {
+    auth.clear();
+    this.scene.start('Title');
   }
 
   /** 최초 발견 랭킹 (결정 2). 로비 패널 안에서 갈아끼우므로 오버레이 전환이 없다 */

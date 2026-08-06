@@ -108,6 +108,24 @@ export class TitleScene extends Phaser.Scene {
             계정도 비밀번호도 없습니다. 진행은 이 브라우저에 저장되어
             다음에 열어도 이어서 합니다. 이름은 랭킹과 각인에 그대로 남습니다.
           </p>
+
+          <button id="ti-code-toggle"
+            style="background:none;border:0;cursor:pointer;margin-top:6px;
+                   color:#8a7f6d;font-size:12px;text-decoration:underline;text-underline-offset:3px">
+            다른 기기에서 하던 계정이 있나요? — 복귀 코드로 이어하기
+          </button>
+          <div id="ti-code-row" style="display:none;margin-top:10px">
+            <input id="code" placeholder="로비 · 계정 화면에서 복사한 복귀 코드"
+              autocomplete="off" spellcheck="false"
+              style="width:100%;padding:11px 15px;font-size:13px;border-radius:9px;
+                     border:1px solid #4a4034;background:#1d1913;color:#e8e3da;outline:none;
+                     font-family:ui-monospace,monospace" />
+            <button id="code-go"
+              style="width:100%;margin-top:8px;padding:10px;font-size:13px;font-weight:700;cursor:pointer;
+                     border-radius:9px;border:1px solid #8a7b62;background:transparent;color:#c2b7a3">
+              이 코드로 이어하기
+            </button>
+          </div>
         </div>
       </div>
     `);
@@ -162,6 +180,45 @@ export class TitleScene extends Phaser.Scene {
     input.addEventListener('keydown', (ev) => {
       if (ev.key === 'Enter') submit();
     });
+
+    // ── 복귀 코드 로그인 — 토큰이 곧 신원이라 서버 변경 없이 "로그인"이 된다
+    const codeToggle = node.querySelector<HTMLButtonElement>('#ti-code-toggle');
+    const codeRow = node.querySelector<HTMLDivElement>('#ti-code-row');
+    const codeInput = node.querySelector<HTMLInputElement>('#code');
+    const codeGo = node.querySelector<HTMLButtonElement>('#code-go');
+    if (codeToggle && codeRow && codeInput && codeGo) {
+      codeToggle.addEventListener('click', () => {
+        const open = codeRow.style.display !== 'none';
+        codeRow.style.display = open ? 'none' : 'block';
+        if (!open) codeInput.focus();
+      });
+
+      const resume = async (): Promise<void> => {
+        const code = codeInput.value.trim();
+        if (!code) {
+          err.textContent = '복귀 코드를 붙여넣어 주세요.';
+          return;
+        }
+        codeGo.disabled = true;
+        codeGo.textContent = '확인 중…';
+        auth.save(code, ''); // api.me() 는 저장된 토큰으로 인증한다
+        try {
+          const me = await api.me();
+          auth.save(code, me.nick);
+          this.enterGame(me.nick);
+        } catch {
+          auth.clear(); // 틀린 코드를 남겨두면 다음 접속까지 401 이 계속된다
+          codeGo.disabled = false;
+          codeGo.textContent = '이 코드로 이어하기';
+          err.textContent =
+            '복귀 코드가 올바르지 않습니다. 복사한 그대로 붙여넣었는지 확인해 주세요.';
+        }
+      };
+      codeGo.addEventListener('click', () => void resume());
+      codeInput.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter') void resume();
+      });
+    }
   }
 
   private enterGame(nick: string): void {

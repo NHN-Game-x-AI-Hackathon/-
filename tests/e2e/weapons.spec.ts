@@ -117,6 +117,34 @@ test('[G1] 로그인 없이 [바로 시작] — 재방문하면 같은 계정으
   expect(nick2).toBe(nick1);
 });
 
+test('[G2] 로그아웃 → 복귀 코드로 같은 계정 재로그인', async ({ page }) => {
+  test.setTimeout(60_000);
+  // 게스트 계정 생성
+  await page.goto('/');
+  await page.locator('#guest').waitFor({ state: 'visible', timeout: 15_000 });
+  await page.locator('#guest').click();
+  await page.locator('#lb-enter').waitFor({ state: 'visible', timeout: 20_000 });
+  const nick = await page.locator('.lb-bar__nick').textContent();
+
+  // 계정 화면 — 복귀 코드(=토큰)를 확보하고 로그아웃 (2단 확인)
+  await page.locator('.lb-bar__me').click();
+  await expect(page.locator('#lb-copy-code')).toBeVisible({ timeout: 5000 });
+  const code = await page.evaluate(() => localStorage.getItem('sinsakkyo.token'));
+  expect(code, '토큰이 저장되어 있지 않다').toBeTruthy();
+
+  await page.locator('[data-act="logout"]').click(); // 1차 — 경고로 바뀐다
+  await page.locator('[data-act="logout"]').click(); // 2차 — 실행
+  await page.locator('#guest').waitFor({ state: 'visible', timeout: 15_000 });
+  expect(await page.evaluate(() => localStorage.getItem('sinsakkyo.token'))).toBeNull();
+
+  // 복귀 코드로 로그인 — 같은 닉으로 돌아와야 한다
+  await page.locator('#ti-code-toggle').click();
+  await page.locator('#code').fill(code ?? '');
+  await page.locator('#code-go').click();
+  await page.locator('#lb-enter').waitFor({ state: 'visible', timeout: 20_000 });
+  expect(await page.locator('.lb-bar__nick').textContent()).toBe(nick);
+});
+
 test('[W2] 랭킹 화면이 열리고 내용이 그려진다', async ({ page }) => {
   await login(page, '랭킹검증');
   await page.locator('#lb-enter').waitFor({ state: 'visible', timeout: 15_000 });

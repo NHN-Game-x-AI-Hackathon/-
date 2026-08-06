@@ -28,6 +28,7 @@ import {
   SESSION_CAP_MS,
 } from '@shared/constants';
 import type { Difficulty, PlayerProfile, RankingRow } from '@shared/types';
+import { auth } from '../../state/storage';
 import { escapeHtml, overlay } from '../Overlay';
 import { button, hintLine, panel, tierBadge, toast } from '../components';
 
@@ -54,6 +55,8 @@ export interface LobbyHandlers {
   onForge?: () => void;
   onCodex?: () => void;
   onRanking?: () => void;
+  /** 계정 화면의 [로그아웃] — 토큰을 지우고 타이틀로 */
+  onLogout?: () => void;
 }
 
 export interface EpisodeDef {
@@ -113,7 +116,7 @@ const DIFFICULTY_UNLOCK_KO: Record<Difficulty, string> = {
   hard: `노말 ${Math.round(HARD_UNLOCK_MS / 60000)}분 내 클리어`,
 };
 
-type Step = 'episode' | 'difficulty' | 'ranking';
+type Step = 'episode' | 'difficulty' | 'ranking' | 'account';
 
 // ── 헬퍼 ──────────────────────────────────────
 
@@ -239,6 +242,56 @@ function rankingFoot(): string {
   return `${button('뒤로', { id: 'lb-back', data: { act: 'back' } })}`;
 }
 
+/**
+ * 계정. 비밀번호가 없는 게임의 로그인은 **복귀 코드**다 —
+ * 토큰이 곧 신원이므로, 코드를 옮겨 적으면 다른 기기에서 같은 대장장이가 된다.
+ */
+function accountBody(rt: LobbyRuntime): string {
+  const token = auth.getToken() ?? '';
+  // 전체를 상시 노출하면 방송·스크린샷에서 계정이 통째로 샌다 — 앞뒤만 보여준다
+  const masked = token.length > 12 ? `${token.slice(0, 4)}…${token.slice(-4)}` : token || '(없음)';
+
+  return `
+    <div class="lb-acc-row">
+      <span class="u-fs-3 u-ink-2">대장장이</span>
+      <span class="lb-acc-nick">${escapeHtml(rt.data.nick)}</span>
+    </div>
+
+    <div class="section">
+      <div class="section__label">복귀 코드 — 다른 기기에서 이어하기</div>
+      <div class="lb-code">
+        <code class="lb-code__val" title="복사 버튼을 쓰세요">${escapeHtml(masked)}</code>
+        ${button('복사', { small: true, id: 'lb-copy-code', data: { act: 'copy-code' } })}
+      </div>
+      <p class="u-fs-2 u-ink-3" style="margin-top:var(--s-2);line-height:1.7">
+        다른 브라우저·기기의 타이틀 화면에서 <b>[복귀 코드로 이어하기]</b>에 붙여넣으면
+        이 계정 그대로 이어집니다. <span class="u-warn">코드가 곧 계정입니다 — 남에게 보여주지 마세요.</span>
+      </p>
+    </div>
+
+    <div class="section">
+      <div class="section__label">로그아웃</div>
+      <p class="u-fs-3 u-ink-2" style="margin:0 0 var(--s-3);line-height:1.7">
+        이 브라우저에서 계정을 지웁니다. 복귀 코드를 복사해 두지 않으면
+        이 대장장이로는 다시 돌아올 수 없습니다.
+      </p>
+      ${
+        rt.logoutArmed
+          ? button('정말 로그아웃 — 한 번 더 누르면 지워집니다', {
+              variant: 'danger',
+              wide: true,
+              data: { act: 'logout' },
+            })
+          : button('로그아웃', { data: { act: 'logout' } })
+      }
+    </div>
+  `;
+}
+
+function accountFoot(): string {
+  return `${button('뒤로', { id: 'lb-back', data: { act: 'back' } })}`;
+}
+
 function summary(sel: LobbySelection): string {
   const ep = EPISODES.find((e) => e.id === sel.episodeId);
   return `${ep ? `에피소드 ${ep.id}` : '에피소드 —'} · ${DIFFICULTY_LABEL_KO[sel.difficulty]}`;
@@ -279,9 +332,11 @@ function bottomBar(data: LobbyData): string {
     .filter(Boolean)
     .join(' · ');
 
+  // 닉 영역이 곧 계정 메뉴 입구다 — 로그아웃·복귀 코드가 여기 산다
   return `<div class="lb-bar">
-    <span class="lb-bar__me">
-      <span class="lb-bar__nick">${escapeHtml(data.nick)}</span>
+    <span class="lb-bar__me" data-act="account" role="button" tabindex="0"
+      aria-label="계정 — 복귀 코드와 로그아웃">
+      <span class="lb-bar__nick">${escapeHtml(data.nick)} <span class="lb-bar__caret" aria-hidden="true">▸</span></span>
       <span class="lb-bar__stat">${escapeHtml(stats)}</span>
     </span>
     <span class="lb-bar__acts">
@@ -388,6 +443,23 @@ const STYLE = `<style>
   pointer-events: none; z-index: var(--z-toast);
 }
 
+/* ── 계정 ── */
+.lb-bar__me[data-act] { cursor: pointer; border-radius: var(--r-3); padding: 2px var(--s-2); margin-left: calc(var(--s-2) * -1); }
+.lb-bar__me[data-act]:hover { background: var(--raised-hi); }
+.lb-bar__caret { color: var(--ink-3); font-size: var(--fs-1); }
+.lb-acc-row { display: flex; align-items: baseline; gap: var(--s-3); margin-bottom: var(--s-4); }
+.lb-acc-nick { font-size: var(--fs-6); font-weight: 700; color: var(--ink); }
+.lb-code {
+  display: flex; align-items: center; gap: var(--s-3);
+  padding: var(--s-2) var(--s-3);
+  background: var(--pit); border-radius: var(--r-3); box-shadow: var(--sh-carve);
+}
+.lb-code__val {
+  flex: 1 1 auto; min-width: 0;
+  font-family: var(--font-num); font-size: var(--fs-3); color: var(--ink-2);
+  letter-spacing: 0.06em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+
 /* ── 최초 발견 랭킹 ── */
 .lb-rank { display: flex; flex-direction: column; gap: 2px; }
 .lb-rank-row {
@@ -434,6 +506,8 @@ interface LobbyRuntime {
   /** 랭킹 화면 상태. null = 아직 로딩 중 */
   rankingRows: RankingRow[] | null;
   rankingError: boolean;
+  /** 로그아웃 2단 확인 — 첫 클릭은 경고, 두 번째가 실행 */
+  logoutArmed: boolean;
 }
 
 let runtime: LobbyRuntime | null = null;
@@ -464,10 +538,15 @@ function render(): void {
             subtitle: '처음 벼려낸 사람의 이름이 남는다',
             footerHtml: rankingFoot(),
           })
-        : panel('난이도', difficultyBody(sel, data.profile), {
-            subtitle: `에피소드 ${sel.episodeId}`,
-            footerHtml: difficultyFoot(sel),
-          });
+        : step === 'account'
+          ? panel('계정', accountBody(runtime), {
+              subtitle: '복귀 코드 · 로그아웃',
+              footerHtml: accountFoot(),
+            })
+          : panel('난이도', difficultyBody(sel, data.profile), {
+              subtitle: `에피소드 ${sel.episodeId}`,
+              footerHtml: difficultyFoot(sel),
+            });
 
   const html = `${STYLE}
     <div class="lb-wrap">${panelHtml}</div>
@@ -530,7 +609,34 @@ function dispatch(target: HTMLElement): void {
       return;
     case 'back':
       runtime.step = 'episode';
+      runtime.logoutArmed = false;
       render();
+      return;
+    case 'account':
+      runtime.step = 'account';
+      runtime.logoutArmed = false;
+      render();
+      return;
+    case 'copy-code': {
+      const token = auth.getToken();
+      if (!token) {
+        lobbyToast('복사할 코드가 없습니다.');
+        return;
+      }
+      void navigator.clipboard
+        ?.writeText(token)
+        .then(() => lobbyToast('복귀 코드를 복사했습니다 — 안전한 곳에 보관하세요.'))
+        .catch(() => lobbyToast('복사에 실패했습니다. 브라우저 권한을 확인해 주세요.'));
+      return;
+    }
+    case 'logout':
+      // 복귀 코드 없이 지우면 계정이 영영 사라진다 — 반드시 두 번 묻는다
+      if (!runtime.logoutArmed) {
+        runtime.logoutArmed = true;
+        render();
+        return;
+      }
+      runtime.handlers.onLogout?.();
       return;
     case 'enter':
       runtime.handlers.onEnter({ ...runtime.sel });
@@ -572,7 +678,15 @@ export function openLobby(
     },
     data,
   );
-  runtime = { data, handlers, sel, step: 'episode', rankingRows: null, rankingError: false };
+  runtime = {
+    data,
+    handlers,
+    sel,
+    step: 'episode',
+    rankingRows: null,
+    rankingError: false,
+    logoutArmed: false,
+  };
   render();
 }
 

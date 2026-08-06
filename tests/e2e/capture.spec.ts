@@ -34,6 +34,13 @@ test('모든 화면 캡처', async ({ page }) => {
   await page.evaluate(() => document.querySelector<HTMLElement>('#lb-back')?.click());
   await page.waitForTimeout(400);
 
+  // 15. 계정 — 복귀 코드·로그아웃
+  await page.evaluate(() => document.querySelector<HTMLElement>('.lb-bar__me')?.click());
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: `${DIR}/15-계정.png` });
+  await page.evaluate(() => document.querySelector<HTMLElement>('#lb-back')?.click());
+  await page.waitForTimeout(400);
+
   // 4·5. 인게임
   await page.locator('#lb-enter').click();
   await page.waitForTimeout(3200);
