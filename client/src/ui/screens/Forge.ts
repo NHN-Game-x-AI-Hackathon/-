@@ -563,7 +563,7 @@ function pickerHtml(): string {
       value: st.query,
       countLabel: `${list.length} / ${INVENTORY_SIZE}`,
     })}
-    <div id="forge-picker" style="margin-top:var(--s-3);max-height:186px;overflow:auto">${body}</div>
+    <div id="forge-picker" class="forge-picker-scroll">${body}</div>
     ${lockedNote}`,
   );
 }
@@ -614,10 +614,15 @@ function materialsHtml(): string {
       ? hintLine('무기 또는 방어구 1개 필수', 'warn')
       : hintLine('넣을 수 있는 무기·방어구가 없습니다 — 인벤토리(I)에서 해제하세요', 'warn');
 
+  // 좌: 화로(3×3), 우: 인벤토리 — 넓은 화면에선 스크롤 없이 넣기가 한눈에 끝난다
   const body = `
-    <div id="forge-slots">${forgeGrid(st.slots, { viewerNick: st.nick })}</div>
-    <div style="margin-top:var(--s-3)">${hint}</div>
-    ${pickerHtml()}
+    <div class="forge-duo">
+      <div>
+        <div id="forge-slots">${forgeGrid(st.slots, { viewerNick: st.nick })}</div>
+        <div style="margin-top:var(--s-3)">${hint}</div>
+      </div>
+      <div>${pickerHtml()}</div>
+    </div>
   `;
 
   // 넣을 수 있는 베이스가 하나도 없으면 [비우기] 는 아무 일도 하지 않는다(칸이 비었으니).
@@ -641,6 +646,7 @@ function materialsHtml(): string {
   return panel('대장간', body, {
     subtitle: `1 / 4 · 재료 넣기 — ${items.length} / ${FORGE_SLOTS} 칸`,
     footerHtml: foot,
+    className: 'panel--duo',
   });
 }
 
@@ -655,16 +661,21 @@ function confirmHtml(): string {
         .join('')}</div>`
     : emptyState('재료가 비었습니다', { hint: '[뒤로] 에서 다시 넣으세요' });
 
+  // 좌: 내가 거는 것(재료·주문서), 우: 돌아올 것(미리보기·확률) — 거래가 한 화면에 선다
   const body = `
-    ${section(`재료 ${items.length}개`, summary)}
-    ${section(
-      '주문서 — 종류별 1개. 실패해도 소모됩니다',
-      `<div class="u-row" style="gap:var(--slot-gap);align-items:flex-start">
-        ${SCROLL_KINDS.map(scrollSlotHtml).join('')}
-      </div>`,
-    )}
-    <div id="forge-preview">${previewBodyHtml()}</div>
-    ${demoBarHtml()}
+    <div class="forge-duo">
+      <div>
+        ${section(`재료 ${items.length}개`, summary)}
+        ${section(
+          '주문서 — 종류별 1개. 실패해도 소모됩니다',
+          `<div class="u-row" style="gap:var(--slot-gap);align-items:flex-start">
+            ${SCROLL_KINDS.map(scrollSlotHtml).join('')}
+          </div>`,
+        )}
+        ${demoBarHtml()}
+      </div>
+      <div id="forge-preview">${previewBodyHtml()}</div>
+    </div>
   `;
 
   const foot = `${button('벼 리 기', {
@@ -677,7 +688,11 @@ function confirmHtml(): string {
   ${button('← 뒤로', { small: true, data: { act: 'back' } })}
   <span class="u-right">${button('닫기', { data: { act: 'close' } })}</span>`;
 
-  return panel('대장간', body, { subtitle: '2 / 4 · 확인', footerHtml: foot });
+  return panel('대장간', body, {
+    subtitle: '2 / 4 · 확인',
+    footerHtml: foot,
+    className: 'panel--duo',
+  });
 }
 
 // ── 3단계: 연출 — 막1/막2를 한 번에 마운트하고 토글한다 ──
@@ -843,38 +858,41 @@ function successHtml(res: ForgeResponse): string {
       ? `<span class="u-caps">이미 누군가 벼려낸 적 있는 조합입니다</span>`
       : '';
 
+  // 좌: 벼려낸 물건(그림·이름·서사), 우: 숫자(능력치·각인·손실) — 감상과 정산의 분리
   const body = `
-    <div class="u-col u-center" style="align-items:center;gap:var(--s-3)">
-      ${banner}
-      ${spriteHtml(a)}
-      <div class="forge-result" style="${tierVars(inst.tier)}">${escapeHtml(a.name)}</div>
-      <div class="u-row" style="justify-content:center">
-        ${tierBadge(inst.tier)}
-        ${chip(`${kindKo(a)}${a.weaponClass ? ` · ${WEAPON_CLASS_KO[a.weaponClass]}` : ''}`)}
-        ${res.simReport ? chip(`검증 ${res.simReport.runs}판 통과`, { glyph: '✓' }) : ''}
+    <div class="forge-duo">
+      <div class="u-col u-center" style="align-items:center;gap:var(--s-3)">
+        ${banner}
+        ${spriteHtml(a)}
+        <div class="forge-result" style="${tierVars(inst.tier)}">${escapeHtml(a.name)}</div>
+        <div class="u-row" style="justify-content:center">
+          ${tierBadge(inst.tier)}
+          ${chip(`${kindKo(a)}${a.weaponClass ? ` · ${WEAPON_CLASS_KO[a.weaponClass]}` : ''}`)}
+          ${res.simReport ? chip(`검증 ${res.simReport.runs}판 통과`, { glyph: '✓' }) : ''}
+        </div>
+        ${a.flavorKo ? `<p class="tip__flavor u-center">${escapeHtml(a.flavorKo)}</p>` : ''}
       </div>
-      ${a.flavorKo ? `<p class="tip__flavor u-center">${escapeHtml(a.flavorKo)}</p>` : ''}
+      <div>
+        ${stats ? section('능력치', stats) : ''}
+        ${options ? section('옵션', options) : ''}
+        ${section(
+          '각인',
+          sigilLine(a.firstMaker, a.firstMadeAt, {
+            mine,
+            isNew: res.isFirstDiscovery,
+            lineageCount: a.usedAsMaterialCount,
+            standalone: true,
+          }),
+        )}
+        ${lossTableHtml('success')}
+      </div>
     </div>
-
-    ${stats ? section('능력치', stats) : ''}
-    ${options ? section('옵션', options) : ''}
-
-    ${section(
-      '각인',
-      sigilLine(a.firstMaker, a.firstMadeAt, {
-        mine,
-        isNew: res.isFirstDiscovery,
-        lineageCount: a.usedAsMaterialCount,
-        standalone: true,
-      }),
-    )}
-
-    ${lossTableHtml('success')}
   `;
 
   return panel('벼림 완료', body, {
     subtitle: `4 / 4 · ${res.isFirstDiscovery ? '최초 제작' : '성공'}`,
     footerHtml: resultFootHtml(),
+    className: 'panel--duo',
   });
 }
 

@@ -99,6 +99,24 @@ test('[W1] 무기 8종 전부 실제로 몹을 잡는다', async ({ page }) => {
   }
 });
 
+test('[G1] 로그인 없이 [바로 시작] — 재방문하면 같은 계정으로 이어진다', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('#guest').waitFor({ state: 'visible', timeout: 15_000 });
+  await page.locator('#guest').click();
+
+  // 자동 생성 닉으로 로비 도착
+  await page.locator('#lb-enter').waitFor({ state: 'visible', timeout: 20_000 });
+  const nick1 = await page.locator('.lb-bar__nick').textContent();
+  expect(nick1, '게스트 닉이 비어 있다').toBeTruthy();
+
+  // 브라우저를 닫았다 다시 연 상황 — 타이틀 폼 없이 곧장 같은 계정으로 복귀해야 한다
+  await page.reload();
+  await page.locator('#lb-enter').waitFor({ state: 'visible', timeout: 20_000 });
+  expect(await page.locator('#nick').count(), '재방문인데 닉네임 폼이 다시 떴다').toBe(0);
+  const nick2 = await page.locator('.lb-bar__nick').textContent();
+  expect(nick2).toBe(nick1);
+});
+
 test('[W2] 랭킹 화면이 열리고 내용이 그려진다', async ({ page }) => {
   await login(page, '랭킹검증');
   await page.locator('#lb-enter').waitFor({ state: 'visible', timeout: 15_000 });

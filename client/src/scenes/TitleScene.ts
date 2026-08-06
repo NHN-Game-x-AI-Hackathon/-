@@ -64,6 +64,11 @@ export class TitleScene extends Phaser.Scene {
         }
         #nick { transition: border-color .16s ease, box-shadow .16s ease; }
         #nick:focus { border-color:#c9a227; box-shadow:0 0 0 3px rgba(201,162,39,0.18); }
+        .ti-or {
+          display:flex; align-items:center; gap:12px;
+          margin:18px 0 12px; font-size:12px; color:#6f6555; letter-spacing:.12em;
+        }
+        .ti-or::before, .ti-or::after { content:''; flex:1; height:1px; background:#2e2820; }
       </style>
       <div class="ti-wrap">
         <div class="ti-glow" aria-hidden="true"></div>
@@ -76,23 +81,32 @@ export class TitleScene extends Phaser.Scene {
             AI가 벼리는 장비, 처음 찾아낸 사람의 이름이 새겨집니다.
           </p>
 
-          <input id="nick" maxlength="${NICK_MAX}" placeholder="닉네임"
+          <button id="guest"
+            style="width:100%;padding:14px;font-size:17px;font-weight:700;border:0;
+                   border-radius:9px;background:#c9a227;color:#1a1613;cursor:pointer">
+            바로 시작
+          </button>
+
+          <div class="ti-or">또는 이름을 새기고</div>
+
+          <input id="nick" maxlength="${NICK_MAX}" placeholder="닉네임 (선택)"
             autocomplete="off" spellcheck="false"
-            style="width:100%;padding:13px 15px;font-size:16px;border-radius:9px;
+            style="width:100%;padding:12px 15px;font-size:15px;border-radius:9px;
                    border:1px solid #4a4034;background:#1d1913;color:#e8e3da;outline:none" />
 
-          <div id="err" style="color:#d9705f;font-size:13px;min-height:19px;margin:9px 0 3px">
+          <div id="err" style="color:#d9705f;font-size:13px;min-height:19px;margin:8px 0 2px">
             ${errorKo ? escapeHtml(errorKo) : ''}
           </div>
 
           <button id="go"
-            style="width:100%;padding:13px;font-size:16px;font-weight:700;border:0;
-                   border-radius:9px;background:#c9a227;color:#1a1613;cursor:pointer">
-            시작하기
+            style="width:100%;padding:11px;font-size:14px;font-weight:700;cursor:pointer;
+                   border-radius:9px;border:1px solid #8a7b62;background:transparent;color:#c2b7a3">
+            이 이름으로 시작
           </button>
 
           <p style="color:#6f6555;font-size:12px;margin-top:16px;line-height:1.6">
-            비밀번호가 없습니다. 이 브라우저에 자동으로 기억됩니다.
+            계정도 비밀번호도 없습니다. 진행은 이 브라우저에 저장되어
+            다음에 열어도 이어서 합니다. 이름은 랭킹과 각인에 그대로 남습니다.
           </p>
         </div>
       </div>
@@ -101,27 +115,25 @@ export class TitleScene extends Phaser.Scene {
 
     const input = node.querySelector<HTMLInputElement>('#nick');
     const button = node.querySelector<HTMLButtonElement>('#go');
+    const guest = node.querySelector<HTMLButtonElement>('#guest');
     const err = node.querySelector<HTMLDivElement>('#err');
-    if (!input || !button || !err) return;
+    if (!input || !button || !guest || !err) return;
 
-    input.focus();
+    // 포커스는 [바로 시작]에 — Enter 한 번이면 게임이다. 이름은 원하는 사람만 적는다
+    guest.focus();
 
-    const submit = async (): Promise<void> => {
-      const nick = input.value.trim();
-      if (!nick) {
-        err.textContent = '닉네임을 입력해 주세요.';
-        return;
-      }
+    const create = async (nick: string, busy: HTMLButtonElement, idleKo: string): Promise<void> => {
+      guest.disabled = true;
       button.disabled = true;
-      button.textContent = '만드는 중…';
-
+      busy.textContent = '화로에 불 올리는 중…';
       try {
         const res = await api.signUp(nick);
         auth.save(res.token, res.nick);
         this.enterGame(res.nick);
       } catch (e) {
+        guest.disabled = false;
         button.disabled = false;
-        button.textContent = '시작하기';
+        busy.textContent = idleKo;
         err.textContent =
           e instanceof ApiError
             ? e.messageKo
@@ -129,9 +141,26 @@ export class TitleScene extends Phaser.Scene {
       }
     };
 
-    button.addEventListener('click', () => void submit());
+    const submit = (): void => {
+      const nick = input.value.trim();
+      if (!nick) {
+        err.textContent = '이름을 적거나, 위의 [바로 시작]을 눌러 주세요.';
+        return;
+      }
+      void create(nick, button, '이 이름으로 시작');
+    };
+
+    // 손님 이름 — 대장간 톤의 무명씨. 서버가 #태그를 붙여 겹침을 푼다
+    const drifters = ['떠돌이', '무명 야장', '잿손', '뜨내기', '불목하니', '밤손님', '담금장'];
+    const startGuest = (): void => {
+      const pick = drifters[Math.floor(Math.random() * drifters.length)] ?? '떠돌이';
+      void create(pick, guest, '바로 시작');
+    };
+
+    guest.addEventListener('click', startGuest);
+    button.addEventListener('click', submit);
     input.addEventListener('keydown', (ev) => {
-      if (ev.key === 'Enter') void submit();
+      if (ev.key === 'Enter') submit();
     });
   }
 

@@ -466,6 +466,31 @@ textarea {
 .panel--full {
   width: 100%;
 }
+/* 좌우 분할 패널 — 정식 게임처럼 한 화면에서 끝낸다. 좁으면 세로로 접힌다 */
+.panel--duo {
+  width: min(96vw, 1020px);
+}
+.forge-duo {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--s-5);
+  align-items: start;
+}
+.forge-picker-scroll {
+  margin-top: var(--s-3);
+  max-height: 186px;
+  overflow: auto;
+}
+@media (min-width: 960px) and (min-height: 560px) {
+  .forge-duo {
+    grid-template-columns: minmax(0, 10fr) minmax(0, 11fr);
+    gap: var(--s-6);
+  }
+  /* 옆 칸이 세로 공간을 정하므로 인벤 스크롤 영역도 그만큼 편다 */
+  .forge-picker-scroll {
+    max-height: min(48vh, 430px);
+  }
+}
 
 .panel::before {
   content: "";
