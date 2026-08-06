@@ -196,7 +196,7 @@ export async function partyRoutes(app: FastifyInstance): Promise<void> {
           .send({ error: { code: 'UNAUTHORIZED', messageKo: '세션이 만료되었습니다.' } });
       }
       const type = req.body?.type ?? '';
-      const allowed = ['chat', 'drop', 'equip', 'signal', 'leave'];
+      const allowed = ['chat', 'drop', 'equip', 'signal', 'smith-view', 'leave'];
       if (!allowed.includes(type)) {
         return reply
           .code(400)

@@ -6,7 +6,14 @@ import { auth } from '../state/storage';
 import { chatSystem, mountChat, unmountChat } from '../ui/chat';
 import type { ItemView } from '../ui/components';
 import { MOCK_ARCHETYPES, MOCK_NICK, MOCK_PROFILE } from '../ui/mockData';
-import { closeForge, isForgeOpen, openForge, pushToForge } from '../ui/screens/Forge';
+import {
+  addToForgeInventory,
+  closeForge,
+  forgeSnapshot,
+  isForgeOpen,
+  openForge,
+  pushToForge,
+} from '../ui/screens/Forge';
 import { resetIntroSeen } from '../ui/screens/Intro';
 import { closeInventory, openInventory } from '../ui/screens/Inventory';
 import {
@@ -149,6 +156,7 @@ export class LobbyScene extends Phaser.Scene {
     });
 
     const cleanup = (): void => {
+      window.clearInterval(mirrorTimer);
       this.smithKeyHandler && window.removeEventListener('keydown', this.smithKeyHandler);
       this.smithKeyHandler = null;
       unmountChat();
@@ -160,14 +168,27 @@ export class LobbyScene extends Phaser.Scene {
 
     // 이번 협동에서 용사가 흘려보낸 재료의 원장 — 화면 전환과 무관하게 쌓인다
     const drops: ItemView[] = [];
+    const takeDrop = (item: ItemView): void => {
+      if (!drops.some((v) => v.instance.uid === item.instance.uid)) drops.push(item);
+      addToForgeInventory(item); // 대장간이 떠 있으면 픽커에 즉시 보인다
+    };
+
+    // 대장장이의 화면·데이터를 용사에게 흘린다 — "무엇을 벼리는 중인지"가 보여야 협동이다
+    let lastSnap = '';
+    const mirrorTimer = window.setInterval(() => {
+      const snap = forgeSnapshot() ?? { screen: 'inv' as const };
+      const key = JSON.stringify(snap);
+      if (key !== lastSnap) {
+        lastSnap = key;
+        partyClient.send('smith-view', snap);
+      }
+    }, 700);
 
     const off = partyClient.on((ev) => {
       if (ev.type === 'drop') {
-        const item = (ev.payload as { item?: ItemView })?.item;
-        if (item) {
-          if (!drops.some((v) => v.instance.uid === item.instance.uid)) drops.push(item);
-          pushToForge(item); // 대장간이 떠 있으면 즉시 합류
-        }
+        const p = ev.payload as { item?: ItemView; items?: ItemView[] };
+        if (p?.item) takeDrop(p.item);
+        for (const it of p?.items ?? []) takeDrop(it); // 매칭 직후의 일괄 동기화
       } else if (ev.type === 'partner-left') {
         chatSystem('용사가 떠났습니다 — 협동이 종료됩니다.');
         off();

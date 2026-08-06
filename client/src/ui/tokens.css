@@ -253,15 +253,21 @@ body.stage-dock #ui-overlay {
   position: relative;
   inset: auto;
   flex: 2 1 0;
-  min-width: 340px;
+  /* 8열 그리드(332px) + 패딩이 통째로 들어가야 한다 — 가로 잘림 금지 */
+  min-width: 364px;
   max-width: 560px;
   height: 100%;
   display: block; /* 항시 표시 — open 클래스와 무관 */
   background: var(--pit);
   backdrop-filter: none;
   border-left: 1px solid var(--line);
-  padding: var(--s-3);
-  overflow: auto;
+  padding: var(--s-2);
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+body.stage-dock #ui-overlay .panel__head {
+  flex-wrap: wrap;
+  row-gap: 4px;
 }
 body.stage-dock #ui-overlay .panel {
   max-height: none;
@@ -278,6 +284,17 @@ body.stage-dock #ui-overlay {
 body.stage-dock #ui-overlay .grid,
 body.stage-dock #ui-overlay [class*="grid"] {
   overflow-x: hidden;
+}
+/* 세로 스크롤 최소화 — 상세 카드는 안에서 스크롤하고, 여백을 줄인다 */
+body.stage-dock #inv-detail {
+  max-height: 32vh;
+  overflow-y: auto;
+}
+body.stage-dock #ui-overlay .panel__body {
+  padding-top: var(--s-2);
+}
+body.stage-dock #ui-overlay .section {
+  margin-top: var(--s-3);
 }
 body.stage-dock #ui-overlay .lb-toasts {
   position: absolute;

@@ -1602,6 +1602,41 @@ export function forgeInventory(): ItemView[] {
   return out;
 }
 
+/**
+ * 협동 — 용사의 드랍을 대장장이의 **픽커 인벤토리**에 합류시킨다.
+ * pushToForge 와 다르다: 화로 슬롯에 꽂지 않고, 어느 단계에서든 조용히 쌓인다.
+ * 재료 단계면 그 자리에서 다시 그려 "방금 주운 게 보이는" 실시간감을 만든다.
+ */
+export function addToForgeInventory(item: ItemView): void {
+  if (!isForgeOpen()) return;
+  if (!st.inv.some((v) => v.instance.uid === item.instance.uid)) {
+    st.inv = [item, ...st.inv];
+    if (st.phase === 'materials') render();
+  }
+}
+
+/** 협동 미러용 스냅샷 — 대장장이가 지금 뭘 하는지 용사에게 흘려보낼 최소 데이터 */
+export interface ForgeSnapshot {
+  screen: 'forge';
+  phase: string;
+  slots: string[];
+  invCount: number;
+  resultName: string | null;
+  outcome: string | null;
+}
+
+export function forgeSnapshot(): ForgeSnapshot | null {
+  if (!isForgeOpen()) return null;
+  return {
+    screen: 'forge',
+    phase: st.phase,
+    slots: st.slots.filter((s): s is ItemView => s !== null).map((s) => s.archetype.name),
+    invCount: st.inv.length,
+    resultName: st.result?.archetype?.name ?? null,
+    outcome: st.result?.outcome ?? null,
+  };
+}
+
 export function pushToForge(item: ItemView): boolean {
   if (!isForgeOpen() || st.phase !== 'materials') return false;
   const i = st.slots.findIndex((s) => s === null);

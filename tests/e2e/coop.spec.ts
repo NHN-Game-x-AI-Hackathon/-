@@ -37,16 +37,17 @@ test('[C1] 협동 — 매칭·역할 분리·채팅·이탈 시 1인 전환', as
   await smith.waitForSelector('#coop-chat', { timeout: 15_000 });
   await smith.waitForSelector('#forge-root', { timeout: 10_000 });
 
-  // 용사의 F 는 잠겨 있어야 한다 — 대장간은 대장장이의 것
+  // ★ 아이템 공유 — 용사의 시작 장비가 매칭 직후 대장장이의 픽커에 보여야 한다
+  await expect(smith.locator('#forge-root')).toContainText('녹슨 훈련검', { timeout: 8000 });
+
+  // 용사의 F 는 대장장이 화면의 **미러**다 — 조작 불가, 상태는 실시간
   await hero.keyboard.press('f');
-  await hero.waitForTimeout(700);
-  const heroDock = await hero.evaluate(() =>
-    (document.getElementById('ui-overlay')?.textContent ?? '').slice(0, 400),
+  await hero.waitForTimeout(1500); // smith-view 첫 스냅샷 도착 대기
+  const heroDock = await hero.evaluate(
+    () => document.getElementById('ui-overlay')?.textContent ?? '',
   );
-  expect(
-    heroDock.includes('벼 리 기') || heroDock.includes('재료 넣기'),
-    '용사인데 대장간이 열렸다',
-  ).toBe(false);
+  expect(heroDock, '용사의 F 도크가 대장장이 미러가 아니다').toContain('다루는 중');
+  expect(heroDock.includes('재료 넣기'), '용사인데 조작 가능한 대장간이 열렸다').toBe(false);
 
   // 채팅 중계 — 대장장이 → 용사
   await smith.locator('#chat-input').fill('첫 재료 기다린다');
@@ -67,10 +68,11 @@ test('[C1] 협동 — 매칭·역할 분리·채팅·이탈 시 1인 전환', as
 
   await hero.keyboard.press('f');
   await hero.waitForTimeout(900);
-  const soloDock = await hero.evaluate(() =>
-    (document.getElementById('ui-overlay')?.textContent ?? '').slice(0, 400),
+  const soloDock = await hero.evaluate(
+    () => document.getElementById('ui-overlay')?.textContent ?? '',
   );
-  expect(soloDock, '1인 전환 후에도 대장간이 잠겨 있다').toContain('대장간');
+  // '재료 넣기' = 조작 가능한 진짜 대장간 1단계. 미러는 '재료를 고르는 중'이라 겹치지 않는다
+  expect(soloDock, '1인 전환 후에도 조작 가능한 대장간이 안 열린다').toContain('재료 넣기');
 
   await ctxHero.close();
   await ctxSmith.close();

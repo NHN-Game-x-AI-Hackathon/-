@@ -79,9 +79,21 @@ test('[W1] 무기 8종 전부 실제로 몹을 잡는다', async ({ page }) => {
       s.spawner.summon('slime', s.player.x + dist, s.spawner.groundTop);
       await sleep(1200);
 
-      // atk 999 — 한 방이면 죽는다. 콤보/후딜 흐름을 지나며 세 번 시도한다
-      for (let i = 0; i < 3; i++) {
-        s.attack.tryAttack(s.player.x, s.player.y, 1, s.spawner.group, 999, 0, 150);
+      // atk 999 — 한 방이면 죽는다. 슬라임이 도약으로 등 뒤로 넘어갈 수 있으므로
+      // 매 시도마다 가장 가까운 몹 쪽으로 방향을 다시 잡는다 (플레이크 방지)
+      for (let i = 0; i < 4; i++) {
+        const group = s.spawner.group as unknown as {
+          getChildren(): Array<{ active: boolean; hp: number; x: number }>;
+        };
+        const alive = group.getChildren().filter((m) => m.active && m.hp > 0);
+        let facing = 1;
+        if (alive.length > 0) {
+          const near = alive.reduce((a, b) =>
+            Math.abs(a.x - s.player.x) < Math.abs(b.x - s.player.x) ? a : b,
+          );
+          facing = near.x >= s.player.x ? 1 : -1;
+        }
+        s.attack.tryAttack(s.player.x, s.player.y, facing, s.spawner.group, 999, 0, 150);
         await sleep(500);
       }
 

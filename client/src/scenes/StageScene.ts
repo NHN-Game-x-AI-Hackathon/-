@@ -61,7 +61,7 @@ import { Effects } from '../render/Effects';
 import { type PlayerLook, bakePlayerLook } from '../render/MobComposer';
 import { getAvatar, onEquipmentChange, setGear } from '../state/equipment';
 import { hud } from '../ui/Hud';
-import { overlay } from '../ui/Overlay';
+import { escapeHtml, overlay } from '../ui/Overlay';
 import { mountChat, unmountChat } from '../ui/chat';
 import type { ItemView } from '../ui/components';
 import { MOCK_ARCHETYPES, MOCK_ITEMS } from '../ui/mockData';
@@ -795,6 +795,8 @@ export class StageScene extends Phaser.Scene {
       this.offPartyStage = partyClient.on(this.onPartyStage);
       if (!document.getElementById('coop-chat')) {
         mountChat(this.coopPartner, { polite: false, streamGame: true });
+        // 매칭 전에 주운 것(시작 장비 포함)도 대장장이의 화로에 있어야 한다
+        partyClient.sendDropBatch(this.collected);
       }
       hud.notify(`협동 시작 — 대장간은 ${this.coopPartner} 이(가) 맡는다`);
     }
@@ -857,12 +859,20 @@ export class StageScene extends Phaser.Scene {
         hud.notify(`대장장이가 「${item.archetype.name}」 을 보냈다`);
       }
       this.refreshDock();
+    } else if (ev.type === 'smith-view') {
+      // 대장장이의 화면·데이터 미러 — F 도크에 실시간으로 비친다
+      this.smithView = ev.payload as Record<string, unknown>;
+      if (this.dockOpen && this.dock === 'forge' && this.coopPartner !== null) {
+        this.renderSmithMirror();
+      }
     } else if (ev.type === 'partner-left') {
       // 협동 중 상대가 나가면 1인 모드로 전환된다 (기획 §7)
       this.coopPartner = null;
+      this.smithView = null;
       unmountChat();
       partyClient.disconnect();
       hud.notify('대장장이가 떠났다 — 1인 모드로 전환. F 로 직접 벼릴 수 있다');
+      if (this.dockOpen && this.dock === 'forge') this.hideDock();
     }
   };
 
@@ -883,8 +893,13 @@ export class StageScene extends Phaser.Scene {
 
   private showDock(kind: 'inv' | 'forge'): void {
     if (this.mode === 'dead') return;
+    // 협동 — F 는 대장장이 화면의 **미러**다. 데이터가 실시간으로 비치고 조작은 못 한다
     if (kind === 'forge' && this.coopPartner !== null) {
-      hud.notify('대장간은 대장장이가 맡고 있다 — 주운 재료는 자동으로 전달된다');
+      document.body.classList.add('stage-dock');
+      this.dockOpen = true;
+      this.dock = 'forge';
+      closeInventory();
+      this.renderSmithMirror();
       return;
     }
     // 같은 키를 다시 누르면 접는다 (1인 모드) — 예전의 열고 닫는 감각
@@ -931,6 +946,56 @@ export class StageScene extends Phaser.Scene {
         else this.showDock('inv');
       },
     });
+  }
+
+  /** 대장장이 화면 미러 — 같은 데이터를 보고 있다는 감각이 협동의 반이다 */
+  private smithView: Record<string, unknown> | null = null;
+
+  private renderSmithMirror(): void {
+    const v = this.smithView;
+    const phaseKo: Record<string, string> = {
+      materials: '재료를 고르는 중',
+      confirm: '벼릴지 가늠하는 중',
+      forging: '벼리는 중 — 화로가 이름을 읽고 있다',
+      result: '결과를 확인하는 중',
+    };
+    const slots = Array.isArray(v?.slots) ? (v?.slots as string[]) : [];
+    const onInv = v?.screen === 'inv';
+    const body = `
+      <div class="u-col" style="gap:var(--s-4)">
+        <p class="u-fs-3 u-ink-2" style="margin:0;line-height:1.7">
+          ${
+            v === null
+              ? '대장장이의 화면을 기다리는 중…'
+              : onInv
+                ? '대장장이가 인벤토리를 살펴보고 있다.'
+                : `대장장이가 <b>${phaseKo[String(v?.phase)] ?? '화로 앞에 서'}</b> 있다.`
+          }
+        </p>
+        ${
+          slots.length > 0
+            ? `<div><div class="section__label">화로 위</div>
+               <div class="u-row u-wrap">${slots
+                 .map((n) => `<span class="chip">${escapeHtml(n)}</span>`)
+                 .join('')}</div></div>`
+            : ''
+        }
+        ${
+          typeof v?.resultName === 'string' && v.resultName
+            ? `<div><div class="section__label">방금 벼려낸 것</div>
+               <div class="u-fs-5" style="font-weight:700">${escapeHtml(String(v.resultName))}</div></div>`
+            : ''
+        }
+        <p class="u-fs-2 u-ink-3" style="margin:0">
+          조작은 대장장이의 몫이다 — 완성되면 자동으로 장착된다. (I — 내 인벤토리)
+        </p>
+      </div>`;
+    overlay.open(
+      `<section class="panel"><div class="panel__head">
+        <h2 class="panel__title">대장간</h2>
+        <span class="panel__sub">${this.coopPartner ?? ''} 이(가) 다루는 중</span>
+      </div><div class="panel__body">${body}</div></section>`,
+    );
   }
 
   /** 픽업·원격 장착으로 인벤이 변했을 때 도크를 최신으로. 벼리는 중에는 건드리지 않는다 */

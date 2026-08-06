@@ -8,7 +8,14 @@ import type { ItemView } from '../ui/components';
  * 끊기면 EventSource 가 알아서 재접속하고, 파티가 죽었으면 partner-left 가 온다.
  */
 
-export type PartyEventType = 'matched' | 'chat' | 'drop' | 'equip' | 'signal' | 'partner-left';
+export type PartyEventType =
+  | 'matched'
+  | 'chat'
+  | 'drop'
+  | 'equip'
+  | 'signal'
+  | 'smith-view'
+  | 'partner-left';
 
 export interface PartyEvent {
   type: PartyEventType;
@@ -82,7 +89,10 @@ export const partyClient = {
   },
 
   /** 파티 상대에게 이벤트를 보낸다. 실패는 조용히 삼킨다 — 게임이 멈추면 안 된다 */
-  send(type: 'chat' | 'drop' | 'equip' | 'signal' | 'leave', payload?: unknown): void {
+  send(
+    type: 'chat' | 'drop' | 'equip' | 'signal' | 'smith-view' | 'leave',
+    payload?: unknown,
+  ): void {
     void fetch('/api/party/event', {
       method: 'POST',
       headers: headers(),
@@ -96,6 +106,11 @@ export const partyClient = {
 
   sendDrop(item: ItemView): void {
     partyClient.send('drop', { item });
+  },
+
+  /** 매칭 직후 — 지금까지 주운 것 전부를 대장장이에게 한 번에 넘긴다 */
+  sendDropBatch(items: ItemView[]): void {
+    if (items.length > 0) partyClient.send('drop', { items });
   },
 
   sendEquip(item: ItemView): void {
