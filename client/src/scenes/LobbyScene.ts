@@ -115,55 +115,115 @@ export class LobbyScene extends Phaser.Scene {
   }
 
   /**
-   * 대장장이 협동 화면 — 용사가 흘린 재료가 인벤토리로 흘러들어오고,
-   * 벼려낸 것은 즉시 용사에게 장착된다. 채팅 위젯이 함께 뜬다.
+   * 대장장이 협동 화면 — **용사와 같은 4:2 화면을 본다** (260806 피드백).
+   * 좌측: 용사의 게임 화면(P2P 스트림 관전). 우측: 대장간/인벤 도크 (I/F 전환).
+   * 용사는 인게임만, 대장장이는 도크만 컨트롤한다 — 화면 구성은 동일하다.
    */
+  private smithKeyHandler: ((ev: KeyboardEvent) => void) | null = null;
+
   private openSmithCoop(partner: string): void {
     closeLobby();
     this.child = 'forge';
-    mountChat(partner);
+
+    // 좌측 = 용사의 화면. 트랙이 오기 전까지는 대기 문구가 서 있는다
+    document.body.classList.add('stage-dock', 'smith-coop');
+    const host = document.getElementById('game-canvas');
+    const video = document.createElement('video');
+    video.id = 'coop-view';
+    video.autoplay = true;
+    video.muted = true;
+    video.playsInline = true;
+    const waiting = document.createElement('div');
+    waiting.id = 'coop-view-wait';
+    waiting.innerHTML =
+      '⚔<br/>용사의 화면을 기다리는 중…<br/><span>P2P 연결이 막히면 채팅으로 소통해 주세요</span>';
+    host?.appendChild(video);
+    host?.appendChild(waiting);
+
+    mountChat(partner, {
+      polite: true,
+      onVideo: (stream) => {
+        video.srcObject = stream;
+        waiting.remove();
+      },
+    });
+
+    const cleanup = (): void => {
+      this.smithKeyHandler && window.removeEventListener('keydown', this.smithKeyHandler);
+      this.smithKeyHandler = null;
+      unmountChat();
+      partyClient.disconnect();
+      document.body.classList.remove('stage-dock', 'smith-coop');
+      video.remove();
+      document.getElementById('coop-view-wait')?.remove();
+    };
+
+    // 이번 협동에서 용사가 흘려보낸 재료의 원장 — 화면 전환과 무관하게 쌓인다
+    const drops: ItemView[] = [];
 
     const off = partyClient.on((ev) => {
       if (ev.type === 'drop') {
         const item = (ev.payload as { item?: ItemView })?.item;
-        if (item && !pushToForge(item)) {
-          /* 대장간이 닫히는 중이면 버린다 — 다음 드랍이 또 온다 */
+        if (item) {
+          if (!drops.some((v) => v.instance.uid === item.instance.uid)) drops.push(item);
+          pushToForge(item); // 대장간이 떠 있으면 즉시 합류
         }
       } else if (ev.type === 'partner-left') {
         chatSystem('용사가 떠났습니다 — 협동이 종료됩니다.');
         off();
-        unmountChat();
-        partyClient.disconnect();
+        cleanup();
         if (this.scene.isActive()) {
           closeForge();
+          closeInventory();
           this.child = null;
           this.showLobby();
         }
       }
     });
 
-    openForge({
-      nick: this.nick,
-      inventory: [],
-      stackCount: {},
-      onForged: (res) => {
-        if (res.outcome === 'success' && res.archetype && res.instance) {
-          partyClient.sendEquip({ instance: res.instance, archetype: res.archetype });
-          chatSystem(`「${res.archetype.name}」 을 용사에게 보냈습니다.`);
-        }
-      },
-      onClose: () => {
-        // 대장장이가 스스로 나감 — 파티를 해산하고 로비로
-        partyClient.leave();
-        off();
-        unmountChat();
-        partyClient.disconnect();
-        if (this.child === 'forge' && this.scene.isActive()) {
-          this.child = null;
-          this.showLobby();
-        }
-      },
-    });
+    const openSmithForge = (): void => {
+      openForge({
+        nick: this.nick,
+        inventory: drops.slice(),
+        stackCount: {},
+        onForged: (res) => {
+          if (res.outcome === 'success' && res.archetype && res.instance) {
+            partyClient.sendEquip({ instance: res.instance, archetype: res.archetype });
+            chatSystem(`「${res.archetype.name}」 을 벼려 용사에게 입혔습니다.`);
+          }
+        },
+        onClose: () => {
+          // 대장장이가 스스로 나감 — 파티를 해산하고 로비로
+          partyClient.leave();
+          off();
+          cleanup();
+          if (this.child === 'forge' && this.scene.isActive()) {
+            this.child = null;
+            this.showLobby();
+          }
+        },
+      });
+    };
+
+    // I/F — 대장장이의 도크 전환 (용사와 같은 조작 문법)
+    this.smithKeyHandler = (ev: KeyboardEvent) => {
+      const ae = document.activeElement;
+      if (ae instanceof HTMLInputElement || ae instanceof HTMLTextAreaElement) return;
+      const k = ev.key.toLowerCase();
+      if (k === 'i') {
+        openInventory({
+          viewerNick: this.nick,
+          items: drops.slice(),
+          equipped: { weapon: null, helm: null, chest: null, legs: null },
+          onClose: () => openSmithForge(),
+        });
+      } else if (k === 'f') {
+        openSmithForge();
+      }
+    };
+    window.addEventListener('keydown', this.smithKeyHandler);
+
+    openSmithForge();
   }
 
   /** 토큰을 지우고 타이틀로. 서버에 세션 개념이 없으므로 로컬 삭제가 곧 로그아웃이다 */

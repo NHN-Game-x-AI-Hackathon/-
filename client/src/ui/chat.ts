@@ -17,6 +17,19 @@ let pc: RTCPeerConnection | null = null;
 let localStream: MediaStream | null = null;
 let offParty: (() => void) | null = null;
 
+// ── 협동 화면 공유 옵션 (퍼펙트 네고시에이션) ──
+// 용사(polite=false)가 게임 캔버스를 스트리밍하고, 대장장이(polite=true)가 본다.
+// 같은 pc 하나로 화면·보이스를 다 나른다 — 트랙이 늘면 onnegotiationneeded 가 알아서 돈다.
+interface ChatOpts {
+  polite?: boolean;
+  /** 용사 — 게임 캔버스를 15fps 로 상대에게 스트리밍 */
+  streamGame?: boolean;
+  /** 대장장이 — 용사의 화면 트랙이 도착하면 호출 */
+  onVideo?: (stream: MediaStream) => void;
+}
+let chatOpts: ChatOpts = {};
+let makingOffer = false;
+
 function log(html: string): void {
   const list = root?.querySelector<HTMLElement>('#chat-log');
   if (!list) return;
@@ -38,13 +51,31 @@ export function chatMessage(from: string, text: string): void {
 
 // ── 보이스 (WebRTC P2P · 오디오만) ─────────────
 
-async function ensurePeer(): Promise<RTCPeerConnection> {
+function ensurePeer(): RTCPeerConnection {
   if (pc) return pc;
   pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
   pc.onicecandidate = (e) => {
     if (e.candidate) partyClient.send('signal', { ice: e.candidate.toJSON() });
   };
+  // 트랙이 붙거나 빠질 때마다 스스로 재협상한다 — 화면이든 보이스든 같은 길
+  pc.onnegotiationneeded = async () => {
+    if (!pc) return;
+    try {
+      makingOffer = true;
+      await pc.setLocalDescription();
+      partyClient.send('signal', { sdp: pc.localDescription });
+    } catch {
+      /* 다음 트랙 변화에서 다시 시도된다 */
+    } finally {
+      makingOffer = false;
+    }
+  };
   pc.ontrack = (e) => {
+    const stream = e.streams[0] ?? null;
+    if (e.track.kind === 'video') {
+      if (stream) chatOpts.onVideo?.(stream);
+      return;
+    }
     let audio = document.getElementById('coop-voice') as HTMLAudioElement | null;
     if (!audio) {
       audio = document.createElement('audio');
@@ -52,30 +83,38 @@ async function ensurePeer(): Promise<RTCPeerConnection> {
       audio.autoplay = true;
       document.body.appendChild(audio);
     }
-    audio.srcObject = e.streams[0] ?? null;
+    audio.srcObject = stream;
   };
   return pc;
 }
 
+/** 용사 — 게임 캔버스를 트랙으로 얹는다. 협상은 onnegotiationneeded 가 한다 */
+function startGameStream(): void {
+  const canvas = document.querySelector<HTMLCanvasElement>('#game-canvas canvas');
+  if (!canvas || typeof canvas.captureStream !== 'function') {
+    chatSystem('화면 공유를 시작하지 못했습니다 — 채팅으로 소통해 주세요.');
+    return;
+  }
+  const stream = canvas.captureStream(15);
+  const peer = ensurePeer();
+  for (const track of stream.getVideoTracks()) peer.addTrack(track, stream);
+}
+
 async function startVoice(): Promise<void> {
   localStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-  const peer = await ensurePeer();
+  const peer = ensurePeer();
   for (const track of localStream.getTracks()) peer.addTrack(track, localStream);
-  const offer = await peer.createOffer();
-  await peer.setLocalDescription(offer);
-  partyClient.send('signal', { sdp: peer.localDescription });
 }
 
 function stopVoice(): void {
   for (const t of localStream?.getTracks() ?? []) t.stop();
   localStream = null;
-  pc?.close();
-  pc = null;
   document.getElementById('coop-voice')?.remove();
   partyClient.send('signal', { off: true });
+  // pc 는 닫지 않는다 — 화면 공유가 같은 연결을 타고 있다
 }
 
-/** 상대의 시그널 처리. 상대가 켰는데 내가 꺼져 있으면 수신 전용으로 응답한다 */
+/** 퍼펙트 네고시에이션 — 동시에 offer 를 내면 polite 쪽이 물러난다 */
 async function onSignal(payload: unknown): Promise<void> {
   const p = payload as {
     sdp?: RTCSessionDescriptionInit;
@@ -87,31 +126,31 @@ async function onSignal(payload: unknown): Promise<void> {
       chatSystem('상대가 보이스를 껐습니다.');
       return;
     }
-    const peer = await ensurePeer();
+    const peer = ensurePeer();
     if (p.sdp) {
+      const collision = p.sdp.type === 'offer' && (makingOffer || peer.signalingState !== 'stable');
+      if (collision && !(chatOpts.polite ?? false)) return; // impolite — 내 offer 를 지킨다
+      if (collision) {
+        await peer.setLocalDescription({ type: 'rollback' });
+      }
       await peer.setRemoteDescription(p.sdp);
       if (p.sdp.type === 'offer') {
-        if (voiceOn && localStream) {
-          // 이미 내 트랙이 붙어 있다 — 답만 만든다
-        }
-        const answer = await peer.createAnswer();
-        await peer.setLocalDescription(answer);
+        await peer.setLocalDescription();
         partyClient.send('signal', { sdp: peer.localDescription });
-        if (!voiceOn)
-          chatSystem('상대가 보이스를 켰습니다 — 듣기만 합니다. 🎙 버튼으로 참여하세요.');
       }
     } else if (p.ice) {
-      await peer.addIceCandidate(p.ice);
+      await peer.addIceCandidate(p.ice).catch(() => {});
     }
   } catch {
-    chatSystem('보이스 연결에 실패했습니다 — 채팅을 이용해 주세요.');
+    chatSystem('연결 협상에 실패했습니다 — 채팅은 계속 됩니다.');
   }
 }
 
 // ── 마운트 ─────────────────────────────────────
 
-export function mountChat(partnerNick: string): void {
+export function mountChat(partnerNick: string, opts: ChatOpts = {}): void {
   if (root) unmountChat();
+  chatOpts = opts;
   root = document.createElement('div');
   root.id = 'coop-chat';
   root.innerHTML = `
@@ -174,6 +213,9 @@ export function mountChat(partnerNick: string): void {
   });
 
   chatSystem(`${partnerNick} 님과 연결됐습니다. 보이스는 기본 꺼짐입니다.`);
+
+  // 용사는 곧장 화면을 흘려보낸다 — 대장장이가 같은 화면을 봐야 협동이다
+  if (opts.streamGame) startGameStream();
 }
 
 export function unmountChat(): void {
@@ -181,6 +223,10 @@ export function unmountChat(): void {
   offParty = null;
   if (voiceOn) stopVoice();
   voiceOn = false;
+  pc?.close();
+  pc = null;
+  chatOpts = {};
+  document.getElementById('coop-voice')?.remove();
   root?.remove();
   root = null;
 }

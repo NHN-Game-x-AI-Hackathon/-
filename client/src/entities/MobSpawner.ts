@@ -19,7 +19,7 @@ import {
 } from '@shared/constants';
 import type { Difficulty } from '@shared/types';
 import Phaser from 'phaser';
-import { MOB_SPEC, Mob, type MobKind, type MobWorld } from './Mob';
+import { ARCHER_AIM_LEN, MOB_SPEC, Mob, type MobKind, type MobWorld } from './Mob';
 
 /** 1회차 기준 배치. 회차 스케일링은 stageScale(visit).mobCount 로 곱한다 */
 export const STAGE_LAYOUT: Record<number, Partial<Record<MobKind, number>>> = {
@@ -407,7 +407,11 @@ export class MobSpawner implements MobWorld {
     for (const h of this.hazards) {
       if (time < h.nextTick) continue;
       h.nextTick = time + HAZARD_TICK_MS;
-      if (Phaser.Math.Distance.Between(h.x, h.y, player.x, player.y) <= h.radius) {
+      // 판정 = 그리기와 같은 타원 (drawHazards 의 ry = r × 0.375) — 원으로 재면
+      // 장판 그림 밖 공중에서도 맞는다. 점프로 넘는 게 정답이 되게 한다.
+      const nx = (player.x - h.x) / h.radius;
+      const ny = (player.y - h.y) / (h.radius * 0.375);
+      if (nx * nx + ny * ny <= 1) {
         this.hitPlayerAt(h.damage, h.x, 'boss1', time);
       }
     }
@@ -441,7 +445,10 @@ export class MobSpawner implements MobWorld {
     body.setAllowGravity(false);
     body.setVelocity(vx, vy);
     bolt.setData('dmg', damage);
-    bolt.setData('until', this.scene.time.now + BOLT_LIFE_MS);
+    // 수명 = 조준선 길이 ÷ 속도 — 예고선 끝에서 볼트도 끝난다 (선 = 실사거리)
+    const speed = Math.hypot(vx, vy) || 1;
+    const rangeMs = (ARCHER_AIM_LEN / speed) * 1000;
+    bolt.setData('until', this.scene.time.now + Math.min(BOLT_LIFE_MS, rangeMs));
     bolt.setRotation(Math.atan2(vy, vx));
   }
 

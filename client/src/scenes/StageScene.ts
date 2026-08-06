@@ -35,7 +35,7 @@ import {
   TIER_COLOR,
   stageScale,
 } from '@shared/constants';
-import { addStats, statsToPoints } from '@shared/formula';
+import { addStats } from '@shared/formula';
 import {
   type ArmorSlot,
   type Difficulty,
@@ -398,8 +398,10 @@ export class StageScene extends Phaser.Scene {
   private forgeCount = 0;
   /** 협동 — 매칭된 대장장이 닉. null 이면 1인 모드 */
   private coopPartner: string | null = null;
-  /** 우측 상시 도크가 지금 보여주는 화면 */
+  /** 우측 도크가 지금 보여주는 화면 */
   private dock: 'inv' | 'forge' = 'inv';
+  /** 도크 표시 여부 — 1인 모드는 토글(260806), 협동은 상시(같은 화면 규칙) */
+  private dockOpen = false;
   /** ESC 설정 메뉴 */
   private menuOpen = false;
   private menuObjects: Phaser.GameObjects.GameObject[] = [];
@@ -768,9 +770,11 @@ export class StageScene extends Phaser.Scene {
     // ESC 는 바로 나가지 않는다 — 설정 메뉴(이어하기/설정/끝내기)
     kb?.on('keydown-ESC', () => this.toggleMenu());
 
-    // 우측 상시 도크 (4:2). 로비로 나갈 때 SHUTDOWN 에서 되돌린다
-    document.body.classList.add('stage-dock');
-    this.showDock('inv');
+    // 도크 (4:2). 1인 모드는 닫힌 채 시작(예전처럼) — I/F 로 열고 닫는다.
+    // 협동 용사는 상시 — 대장장이와 같은 화면 구성을 유지해야 한다.
+    this.dockOpen = false;
+    document.body.classList.remove('stage-dock');
+    if (this.coopPartner !== null) this.showDock('inv');
 
     // 도크의 버튼·칸을 누른 뒤 포커스가 남으면 스페이스(점프)가 그 버튼을 또 누른다 —
     // 클릭이 끝나는 즉시 포커스를 게임으로 돌려준다. 입력창은 예외(타이핑 중).
@@ -784,11 +788,14 @@ export class StageScene extends Phaser.Scene {
     };
     ov?.addEventListener('click', this.dockBlur);
 
-    // 협동 — 용사 역할. 대장장이의 장비가 SSE 로 흘러들어온다
+    // 협동 — 용사 역할. 대장장이의 장비가 SSE 로 흘러들어오고,
+    // 내 게임 화면은 P2P 로 대장장이에게 흘러나간다 (같은 화면을 본다)
     if (this.coopPartner !== null) {
       partyClient.connect();
       this.offPartyStage = partyClient.on(this.onPartyStage);
-      if (!document.getElementById('coop-chat')) mountChat(this.coopPartner);
+      if (!document.getElementById('coop-chat')) {
+        mountChat(this.coopPartner, { polite: false, streamGame: true });
+      }
       hud.notify(`협동 시작 — 대장간은 ${this.coopPartner} 이(가) 맡는다`);
     }
 
@@ -843,8 +850,9 @@ export class StageScene extends Phaser.Scene {
       if (!this.collected.some((v) => v.instance.uid === item.instance.uid)) {
         this.collected.push(item);
       }
-      if (this.tryEquip(item)) {
-        hud.notify(`대장장이가 「${item.archetype.name}」 을 보냈다 — 장착`);
+      // 대장장이의 장착은 강제다 — "장착까지"가 그의 역할이다 (기획 §7)
+      if (this.forceEquip(item)) {
+        hud.notify(`대장장이가 「${item.archetype.name}」 을 벼려 입혔다`);
       } else {
         hud.notify(`대장장이가 「${item.archetype.name}」 을 보냈다`);
       }
@@ -865,20 +873,36 @@ export class StageScene extends Phaser.Scene {
    * I/F 는 내용을 갈아끼울 뿐이다 — 게임은 절대 멈추지 않는다. 열어둔 채 맞을 수
    * 있으므로, 벼리는 타이밍 자체가 실력이 된다.
    */
+  /** 1인 모드 전용 — 도크를 접고 게임을 전체 폭으로 되돌린다 */
+  private hideDock(): void {
+    if (this.coopPartner !== null) return; // 협동은 상시 — 같은 화면 규칙
+    overlay.close();
+    document.body.classList.remove('stage-dock');
+    this.dockOpen = false;
+  }
+
   private showDock(kind: 'inv' | 'forge'): void {
     if (this.mode === 'dead') return;
     if (kind === 'forge' && this.coopPartner !== null) {
       hud.notify('대장간은 대장장이가 맡고 있다 — 주운 재료는 자동으로 전달된다');
       return;
     }
+    // 같은 키를 다시 누르면 접는다 (1인 모드) — 예전의 열고 닫는 감각
+    if (this.dockOpen && this.dock === kind && this.coopPartner === null) {
+      this.hideDock();
+      return;
+    }
 
+    document.body.classList.add('stage-dock');
+    this.dockOpen = true;
     this.dock = kind;
     if (kind === 'inv') {
       openInventory({
         viewerNick: this.nick,
         items: this.lootedItems(),
         equipped: this.gearUids(),
-        onClose: () => this.showDock('inv'), // 도크는 비지 않는다 — 닫기 = 인벤으로
+        // 닫기: 1인 = 도크 접기 / 협동 = 인벤 유지(빈 도크 금지)
+        onClose: () => (this.coopPartner === null ? this.hideDock() : this.showDock('inv')),
       });
       return;
     }
@@ -903,14 +927,17 @@ export class StageScene extends Phaser.Scene {
       onClose: () => {
         // 녹여 없앤 재료·새로 나온 장비를 런 인벤토리에 그대로 반영한다.
         if (looted) this.collected = forgeInventory();
-        this.showDock('inv');
+        if (this.coopPartner === null) this.hideDock();
+        else this.showDock('inv');
       },
     });
   }
 
   /** 픽업·원격 장착으로 인벤이 변했을 때 도크를 최신으로. 벼리는 중에는 건드리지 않는다 */
   private refreshDock(): void {
-    if (this.dock === 'inv' && this.mode === 'play' && !this.menuOpen) {
+    if (this.dockOpen && this.dock === 'inv' && this.mode === 'play' && !this.menuOpen) {
+      // 토글 로직을 타지 않고 강제로 다시 그린다
+      this.dockOpen = false;
       this.showDock('inv');
     }
   }
@@ -1226,35 +1253,44 @@ export class StageScene extends Phaser.Scene {
     }
   }
 
-  /** 더 센 것만 자동 장착한다. 판을 끊고 고르게 만들면 온보딩이 죽는다 */
+  /**
+   * 자동 장착은 **그 칸이 비어 있을 때만** (260806 결정).
+   * 차 있으면 줍기만 한다 — 내가 고른 장비가 주웠다고 바뀌면 배신감이 든다.
+   * 바꿔 끼우기는 인벤토리(I)에서 명시적으로 한다.
+   */
   private tryEquip(item: ItemView): boolean {
-    const power = statsToPoints(item.instance.stats);
     const kind = item.archetype.kind;
 
     if (kind === 'weapon') {
-      const cur = this.gear.weapon;
-      if (cur && statsToPoints(cur.instance.stats) >= power) return false;
+      if (this.gear.weapon) return false;
+      return this.forceEquip(item);
+    }
+    if (kind === 'armor') {
+      const slot = item.archetype.armorSlot;
+      if (!slot || this.gear[slot]) return false;
+      return this.forceEquip(item);
+    }
+    return false;
+  }
+
+  /** 슬롯 상태와 무관하게 끼운다 — 협동의 대장장이 원격 장착("장착까지"가 그의 역할) 전용 */
+  private forceEquip(item: ItemView): boolean {
+    const kind = item.archetype.kind;
+    if (kind === 'weapon') {
       this.gear.weapon = item;
       this.weaponClass = item.archetype.weaponClass ?? 'sword';
       this.attack.setWeapon(this.weaponClass);
-      this.recomputeStats();
-      this.storeGear();
-      this.rebakeLook();
-      return true;
-    }
-
-    if (kind === 'armor') {
+    } else if (kind === 'armor') {
       const slot = item.archetype.armorSlot;
       if (!slot) return false;
-      const cur = this.gear[slot];
-      if (cur && statsToPoints(cur.instance.stats) >= power) return false;
       this.gear[slot] = item;
-      this.recomputeStats();
-      this.storeGear();
-      this.rebakeLook();
-      return true;
+    } else {
+      return false;
     }
-    return false;
+    this.recomputeStats();
+    this.storeGear();
+    this.rebakeLook();
+    return true;
   }
 
   // ── 드랍 ────────────────────────────────────

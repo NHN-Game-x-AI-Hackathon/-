@@ -268,12 +268,59 @@ body.stage-dock #ui-overlay .panel {
   min-height: 100%;
   box-shadow: none;
 }
+/* 도크 폭(최소 340px)에 8열이 통째로 들어가야 한다 — 좌우 스크롤은 금지다.
+   38px × 8 + 4px × 7 = 332px. 잘리면 인벤이 아니라 퍼즐이 된다. */
+body.stage-dock #ui-overlay {
+  --slot: 38px;
+  --slot-lg: 38px;
+  --slot-gap: 4px;
+}
+body.stage-dock #ui-overlay .grid,
+body.stage-dock #ui-overlay [class*="grid"] {
+  overflow-x: hidden;
+}
 body.stage-dock #ui-overlay .lb-toasts {
   position: absolute;
 }
 /* HUD 는 #app 전체에 깔린다 — 도크 모드에선 게임 영역(좌 4)만 덮어야 진행도가 안 가려진다 */
 body.stage-dock #hud-layer {
   right: clamp(340px, 33.34vw, 560px);
+}
+
+/* ── 협동 관전 — 대장장이가 보는 용사의 화면 (같은 4:2 레이아웃의 좌측) ── */
+body.smith-coop #game-canvas {
+  background: #000;
+}
+body.smith-coop #game-canvas canvas {
+  visibility: hidden; /* 뒤에 남은 로비 씬 캔버스 — 관전 비디오가 이 자리를 쓴다 */
+}
+#coop-view {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #000;
+  z-index: 5;
+}
+#coop-view-wait {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-2);
+  text-align: center;
+  color: var(--ink-2);
+  font-size: var(--fs-5);
+  line-height: 1.9;
+  pointer-events: none;
+}
+#coop-view-wait span {
+  font-size: var(--fs-2);
+  color: var(--ink-3);
 }
 
 /* ── 협동 채팅 위젯 — 오버레이와 독립, 좌하단 고정 ── */

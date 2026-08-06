@@ -777,9 +777,9 @@ const SCARF = '#f0c86a';
 // 리깅(Spine)·메시 변형 대신 **레이어 합성**을 쓴다 — 장비가 바뀌면 같은 키로
 // 텍스처를 다시 굽는다. 46px 캔버스 4장이라 재베이크는 밀리초 단위다.
 
-/** 캐릭터에 실제로 입혀지는 것들. null = 기본 모습 */
+/** 캐릭터에 실제로 입혀지는 것들. null = 기본 모습. 'hammer' 는 로비의 대장장이 전용 */
 export interface PlayerLook {
-  weapon: WeaponClass | null;
+  weapon: WeaponClass | 'hammer' | null;
   helm: Tier | null;
   chest: Tier | null;
   legs: Tier | null;
@@ -1002,6 +1002,16 @@ function drawPlayer(
         ctx.strokeStyle = OUTLINE;
         ctx.lineWidth = 1;
         ctx.stroke();
+        break;
+      }
+      case 'hammer': {
+        // 로비의 대장장이 — 어깨에 걸친 네모 쇠머리 망치 (일러스트와 같은 포즈)
+        line(hx, hy, hx + 3.5, hy - 11, LEATHER, 2.6); // 자루: 손에서 어깨 위로
+        ctx.fillStyle = '#aab2b8';
+        ctx.fillRect(hx + 0.6, hy - 15.5, 7, 5.4);
+        ctx.strokeStyle = OUTLINE;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(hx + 0.6, hy - 15.5, 7, 5.4);
         break;
       }
       case 'bow': {

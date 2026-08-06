@@ -27,6 +27,8 @@ import {
   MILESTONE_PER_POINT,
 } from '@shared/constants';
 import type { Difficulty, PlayerProfile, RankingRow } from '@shared/types';
+import { renderLookPreview } from '../../render/MobComposer';
+import { getAvatar } from '../../state/equipment';
 import { auth } from '../../state/storage';
 import { escapeHtml, overlay } from '../Overlay';
 import { button, hintLine, panel, tierBadge, toast } from '../components';
@@ -186,18 +188,45 @@ function topBarHtml(data: LobbyData): string {
   </div>`;
 }
 
-/** 좌측 — 두 영혼. 기본 장비 차림의 대장장이와 용사 */
+/**
+ * 좌측 — 두 영혼의 페이퍼돌. 일러스트가 아니라 **인게임과 같은 그리기 코드**라
+ * 아바타를 입히면 여기서도, 인게임에서도 똑같이 입는다 (메이플식 착장).
+ */
 function charsHtml(): string {
   return `<div class="lb2-chars">
     <figure class="lb2-char">
-      <div class="lb2-char__img lb2-char__img--smith"></div>
+      <canvas class="lb2-doll" id="lb-doll-smith"></canvas>
       <figcaption>대장장이</figcaption>
     </figure>
     <figure class="lb2-char">
-      <div class="lb2-char__img lb2-char__img--hero"></div>
+      <canvas class="lb2-doll" id="lb-doll-hero"></canvas>
       <figcaption>용사</figcaption>
     </figure>
   </div>`;
+}
+
+/** 허브가 그려질 때마다 페이퍼돌을 칠한다 — 아바타 슬롯이 그대로 옷이 된다 */
+function paintLobbyDolls(): void {
+  const av = getAvatar();
+  const avatar = { hair: av.hair, top: av.top, bottom: av.bottom, back: av.back };
+  const smith = document.getElementById('lb-doll-smith') as HTMLCanvasElement | null;
+  const hero = document.getElementById('lb-doll-hero') as HTMLCanvasElement | null;
+  if (smith) {
+    renderLookPreview(
+      smith,
+      {
+        weapon: 'hammer',
+        helm: null,
+        chest: null,
+        legs: null,
+        avatar: { ...avatar, top: avatar.top ?? 'ava_forge_apron' }, // 맨몸 대장장이는 없다
+      },
+      6,
+    );
+  }
+  if (hero) {
+    renderLookPreview(hero, { weapon: 'sword', helm: null, chest: null, legs: null, avatar }, 6);
+  }
 }
 
 /** 선택된 에피소드 안에 펼쳐지는 난이도 칩 + 모드 버튼 */
@@ -483,18 +512,21 @@ const STYLE = `<style>
 .lb2-main {
   flex: 1 1 auto; min-height: 0;
   display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-  gap: var(--s-5); padding: var(--s-5); align-items: stretch;
+  gap: var(--s-5); padding: var(--s-5);
+  align-items: start; /* 캐릭터와 에피소드 목록의 윗선을 맞춘다 — 한쪽만 붕 뜨지 않게 */
 }
-.lb2-chars { display: flex; gap: var(--s-4); align-items: stretch; justify-content: center; }
-.lb2-char { margin: 0; flex: 1 1 0; max-width: 190px; display: flex; flex-direction: column; }
-.lb2-char__img {
-  flex: 1 1 auto; min-height: 0; border-radius: var(--r-2);
-  background-color: var(--pit); background-size: contain;
-  background-position: center bottom; background-repeat: no-repeat;
-  box-shadow: var(--sh-carve);
+.lb2-chars {
+  display: flex; gap: var(--s-4); align-items: flex-start; justify-content: center;
 }
-.lb2-char__img--smith { background-image: url('/story/char-smith.png'); }
-.lb2-char__img--hero { background-image: url('/story/char-hero.png'); }
+.lb2-char {
+  margin: 0; flex: 0 1 auto; display: flex; flex-direction: column; align-items: center;
+  padding: var(--s-3); border-radius: var(--r-2);
+  background: var(--pit); box-shadow: var(--sh-carve);
+}
+.lb2-doll {
+  display: block; height: min(48vh, 380px); width: auto;
+  image-rendering: pixelated;
+}
 .lb2-char figcaption {
   text-align: center; padding: var(--s-2) 0 0;
   font-size: var(--fs-3); color: var(--ink-2); letter-spacing: var(--ls-label);
@@ -698,6 +730,8 @@ function render(): void {
 
   const refocus = focusId ? node.querySelector<HTMLElement>(`#${CSS.escape(focusId)}`) : null;
   (refocus ?? node.querySelector<HTMLElement>('#lb-enter, #lb-back'))?.focus();
+
+  if (step === 'episode') paintLobbyDolls();
 }
 
 /** div[role=button] 은 Enter/Space 를 스스로 처리하지 않는다. 여기서 채워 넣는다 */

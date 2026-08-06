@@ -143,6 +143,17 @@ const CHARGER_DASH_SPEED = 480;
 const CHARGER_DASH_MAX_MS = 1400;
 const CHARGER_SIGHT = 340;
 const CHARGER_COOLDOWN_MS = 900;
+/** 돌진 사거리 — 예고선 길이와 **같은 상수**다. 선이 곧 공격 범위여야 한다 */
+export const CHARGER_DASH_RANGE = 320;
+/** 사수 조준선 길이 = 볼트 실사거리. MobSpawner 가 수명 계산에 그대로 쓴다 */
+export const ARCHER_AIM_LEN = 520;
+
+// 슬라임 도약 — "만만한데 방심하면 문다". 웅크림(예고) 뒤 포물선으로 덮친다
+const SLIME_POUNCE_SIGHT = 170;
+const SLIME_POUNCE_TELEGRAPH_MS = 450;
+const SLIME_POUNCE_VX = 300;
+const SLIME_POUNCE_VY = -320;
+const SLIME_POUNCE_CD_MS = 2600;
 
 const ARCHER_KEEP_MIN = 180;
 const ARCHER_KEEP_MAX = 420;
@@ -218,6 +229,8 @@ export class Mob extends Phaser.Physics.Arcade.Sprite {
   private mode: MobMode = 'idle';
   private stateUntil = 0;
   private nextAt = 0;
+  private pounceAt = 0;
+  private dashFromX = 0;
   private facing: 1 | -1 = -1;
   private staggerUntil = 0;
   private turnPendingSince = 0;
@@ -392,6 +405,28 @@ export class Mob extends Phaser.Physics.Arcade.Sprite {
 
   // 잔해 슬라임 — 도약 추적. 가장 단순해야 다른 몹이 특별해 보인다
   private thinkSlime(time: number, player: Phaser.Physics.Arcade.Sprite): void {
+    // 도약 조준 — 웅크렸다가 플레이어 쪽으로 포물선을 그리며 덮친다
+    if (this.mode === 'aim') {
+      this.ab.setVelocityX(0);
+      this.setScale(1, 0.78);
+      if (time >= this.stateUntil) {
+        this.setScale(1, 1);
+        this.mode = 'idle';
+        const dir = this.face(player.x);
+        this.ab.setVelocityX(dir * SLIME_POUNCE_VX);
+        if (this.ab.blocked.down) this.ab.setVelocityY(SLIME_POUNCE_VY);
+      }
+      return;
+    }
+
+    const near =
+      Math.abs(player.x - this.x) < SLIME_POUNCE_SIGHT && Math.abs(player.y - this.y) < 80;
+    if (near && time >= this.pounceAt && this.ab.blocked.down) {
+      this.beginTelegraph('aim', time, SLIME_POUNCE_TELEGRAPH_MS);
+      this.pounceAt = time + SLIME_POUNCE_CD_MS;
+      return;
+    }
+
     if (time < this.nextAt) return;
     const dir = this.face(player.x);
     this.ab.setVelocityX(dir * this.spec.speed);
@@ -420,6 +455,7 @@ export class Mob extends Phaser.Physics.Arcade.Sprite {
       if (time >= this.stateUntil) {
         this.mode = 'dash';
         this.stateUntil = time + CHARGER_DASH_MAX_MS;
+        this.dashFromX = this.x;
         this.setAngle(0);
         b.setVelocityX(this.facing * CHARGER_DASH_SPEED);
       }
@@ -428,7 +464,9 @@ export class Mob extends Phaser.Physics.Arcade.Sprite {
 
     if (this.mode === 'dash') {
       const hitWall = b.blocked.left || b.blocked.right;
-      if (hitWall || time >= this.stateUntil) {
+      // ★ 예고선(CHARGER_DASH_RANGE)만큼만 달린다 — 선이 곧 공격 범위라는 약속
+      const spent = Math.abs(this.x - this.dashFromX) >= CHARGER_DASH_RANGE;
+      if (hitWall || spent || time >= this.stateUntil) {
         this.mode = 'stun';
         this.stateUntil = time + CHARGER_STUN_MS;
         b.setVelocityX(0);
@@ -579,10 +617,20 @@ export class Mob extends Phaser.Physics.Arcade.Sprite {
     this.walkTo(player.x, this.spec.speed);
   }
 
+  /**
+   * 슬램 판정 — **예고 타원과 같은 모양**으로 때린다 (유저 피드백: 선 = 범위).
+   * drawTelegraph 의 slam 타원이 rx = r, ry = r × 0.35 이므로 판정도 그 타원이다.
+   * 원으로 재면 타원 밖 머리 위에서도 맞는다 — 예고를 믿은 플레이어가 배신당한다.
+   */
   private slamAoe(radius: number, damage: number): void {
     const p = this.target;
     this.world.burst(this.x, this.y, radius, this.kind);
-    if (p && Phaser.Math.Distance.Between(this.x, this.y, p.x, p.y) <= radius) {
+    if (!p) return;
+    const cx = this.x;
+    const cy = this.y + this.spec.radius; // 타원 중심 = 접지점 (예고와 동일)
+    const nx = (p.x - cx) / radius;
+    const ny = (p.y - cy) / (radius * 0.35);
+    if (nx * nx + ny * ny <= 1) {
       this.world.hitPlayer(damage, this.x, this.kind);
     }
   }
@@ -742,9 +790,21 @@ export class Mob extends Phaser.Physics.Arcade.Sprite {
 
     switch (this.mode) {
       case 'aim': {
-        // 조준선 — 몹이 어디로 가는지 / 어디로 쏘는지
         const t = this.telegraphT(time);
-        const len = this.kind === 'archer' ? 520 : 320;
+
+        if (this.kind === 'slime') {
+          // 도약 예고 — 포물선 점 세 개. 착지점이 곧 위험 지점이다
+          g.fillStyle(C_DANGER, 0.35 + 0.5 * t);
+          for (let i = 1; i <= 3; i++) {
+            const fx = this.x + this.facing * 40 * i;
+            const fy = bottom - 34 * Math.sin((i / 3.4) * Math.PI);
+            g.fillCircle(fx, fy, 2.4 + t);
+          }
+          break;
+        }
+
+        // 조준선 — 길이가 곧 **실제 사거리**다 (돌진 캡·볼트 수명과 같은 상수)
+        const len = this.kind === 'archer' ? ARCHER_AIM_LEN : CHARGER_DASH_RANGE;
         const p = this.target;
         const color = this.kind === 'archer' ? C_WARN : C_DANGER;
         g.lineStyle(2 + 2 * t, color, 0.35 + 0.5 * t);

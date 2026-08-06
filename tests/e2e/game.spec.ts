@@ -70,21 +70,37 @@ test.describe('B. 화면 전환', () => {
     expect(scenes, 'Stage 씬에 도달하지 못했다').toContain('Stage');
   });
 
-  test('[B7] 전투 진입 시 4:2 도크 — 캔버스는 좌측, 우측은 인벤 도크다', async ({ page }) => {
+  test('[B7] 1인 모드 도크 토글 — 진입은 풀와이드, I 로 열고 다시 I 로 접는다', async ({
+    page,
+  }) => {
     await enterGame(page, '오버레이');
-    // 260806 개편: 오버레이는 닫히는 게 아니라 우측 도크가 된다. 캔버스를 덮으면 안 된다
-    const info = await page.evaluate(() => ({
-      dock: document.body.classList.contains('stage-dock'),
-      // ⚠ textContent 앞부분은 <style> 의 CSS 다 — 패널 제목을 직접 읽는다
-      title: document.querySelector('#ui-overlay .panel__title')?.textContent ?? '',
-      canvasW: document.querySelector('canvas')?.getBoundingClientRect().width ?? 0,
-      winW: window.innerWidth,
-    }));
-    expect(info.dock, '도크 모드가 아니다').toBe(true);
-    expect(info.title, '도크 기본 화면이 인벤토리가 아니다').toContain('인벤토리');
-    expect(info.canvasW, '캔버스가 전체 폭을 덮고 있다 — 도크가 자리를 못 잡았다').toBeLessThan(
-      info.winW * 0.8,
-    );
+    const probe = () =>
+      page.evaluate(() => ({
+        dock: document.body.classList.contains('stage-dock'),
+        // ⚠ textContent 앞부분은 <style> 의 CSS 다 — 패널 제목을 직접 읽는다
+        title: document.querySelector('#ui-overlay .panel__title')?.textContent ?? '',
+        canvasW: document.querySelector('canvas')?.getBoundingClientRect().width ?? 0,
+        winW: window.innerWidth,
+      }));
+
+    // 1인 모드 진입 — 예전처럼 도크 없이 전체 화면 (260806 결정)
+    const closed = await probe();
+    expect(closed.dock, '1인 진입인데 도크가 열려 있다').toBe(false);
+    expect(closed.canvasW, '진입 시 캔버스가 전체 폭이 아니다').toBeGreaterThan(closed.winW * 0.9);
+
+    // I → 도크 열림 (게임 4 : 인벤 2)
+    await page.keyboard.press('i');
+    await page.waitForTimeout(800);
+    const open = await probe();
+    expect(open.dock, 'I 를 눌렀는데 도크가 안 열린다').toBe(true);
+    expect(open.title, '도크가 인벤토리가 아니다').toContain('인벤토리');
+    expect(open.canvasW, '도크가 열렸는데 캔버스가 줄지 않았다').toBeLessThan(open.winW * 0.8);
+
+    // I 다시 → 접힘
+    await page.keyboard.press('i');
+    await page.waitForTimeout(600);
+    const again = await probe();
+    expect(again.dock, 'I 토글로 도크가 안 접힌다').toBe(false);
   });
 });
 
