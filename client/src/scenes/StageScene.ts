@@ -403,6 +403,7 @@ export class StageScene extends Phaser.Scene {
   private menuOpen = false;
   private menuObjects: Phaser.GameObjects.GameObject[] = [];
   private offPartyStage: (() => void) | null = null;
+  private dockBlur: ((e: Event) => void) | null = null;
 
   // 전투 상태
   private stats: Stats = { ...PLAYER_BASE };
@@ -770,6 +771,18 @@ export class StageScene extends Phaser.Scene {
     document.body.classList.add('stage-dock');
     this.showDock('inv');
 
+    // 도크의 버튼·칸을 누른 뒤 포커스가 남으면 스페이스(점프)가 그 버튼을 또 누른다 —
+    // 클릭이 끝나는 즉시 포커스를 게임으로 돌려준다. 입력창은 예외(타이핑 중).
+    const ov = document.getElementById('ui-overlay');
+    this.dockBlur = (e: Event) => {
+      const t =
+        e.target instanceof Element
+          ? e.target.closest('button, [role="button"], .cell, select')
+          : null;
+      if (t instanceof HTMLElement) setTimeout(() => t.blur(), 0);
+    };
+    ov?.addEventListener('click', this.dockBlur);
+
     // 협동 — 용사 역할. 대장장이의 장비가 SSE 로 흘러들어온다
     if (this.coopPartner !== null) {
       partyClient.connect();
@@ -800,7 +813,14 @@ export class StageScene extends Phaser.Scene {
       //   채팅 위젯도 그대로 둔다. 진짜 퇴장은 quitToLobby() 가 정리한다.
       this.offPartyStage?.();
       this.offPartyStage = null;
-      this.closeMenu();
+      // ⚠ closeMenu() 를 부르면 안 된다 — 셧다운 중 physics.resume 이 던지면
+      //   이 핸들러의 나머지(도크 해제·오버레이 닫기)가 통째로 증발한다.
+      //   메뉴 오브젝트는 씬이 알아서 파괴한다. 플래그만 되돌린다.
+      this.menuObjects = [];
+      this.menuOpen = false;
+      const ovEl = document.getElementById('ui-overlay');
+      if (this.dockBlur) ovEl?.removeEventListener('click', this.dockBlur);
+      this.dockBlur = null;
       document.body.classList.remove('stage-dock');
       closeInventory();
       if (isForgeOpen()) closeForge();
@@ -914,6 +934,8 @@ export class StageScene extends Phaser.Scene {
   }
 
   private quitToLobby(): void {
+    // 메뉴를 먼저 정리하고 나간다 — 셧다운 도중의 physics.resume 호출을 피한다
+    this.closeMenu();
     if (this.coopPartner !== null) {
       partyClient.leave();
       unmountChat();
@@ -1463,6 +1485,19 @@ export class StageScene extends Phaser.Scene {
   update(time: number, delta: number): void {
     this.fx.update(time, delta);
     this.pinCornerHint();
+
+    // 도크의 입력창(검색 등)에 타이핑 중이면 게임 키를 통째로 끈다 —
+    // 안 그러면 검색어 'ash' 를 치는 동안 캐릭터가 A 로 걷고 스페이스로 뛴다
+    const ae = document.activeElement;
+    const typing =
+      ae instanceof HTMLInputElement ||
+      ae instanceof HTMLTextAreaElement ||
+      (ae instanceof HTMLElement && ae.isContentEditable);
+    const kb = this.input.keyboard;
+    if (kb && kb.enabled === typing) {
+      kb.enabled = !typing;
+      if (typing) kb.resetKeys(); // 눌린 채 얼어붙은 키가 남지 않게
+    }
 
     // ESC 메뉴가 떠 있으면 세계가 멈춘다 — 입력도 투사체도 여기서 끊는다
     if (this.menuOpen) return;

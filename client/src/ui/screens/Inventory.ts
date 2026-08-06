@@ -1060,8 +1060,10 @@ export function openInventory(opts: InventoryOpts = {}): void {
   //    그 keydown 의 기본 동작(문자 입력)이 아직 남아 있어서 방금 포커스를 받은 검색창에
   //    'i' 가 그대로 찍힌다. 그러면 열자마자 검색어가 'i' 라 그리드가 비고 착용 버튼이
   //    사라진다(E2E [E7] 이 여기서 깨졌다). 다음 태스크로 미루면 문자 입력이 끝난 뒤다.
+  // ⚠ 인게임 도크에서는 절대 검색창을 잡지 않는다 — 게임이 안 멈추므로
+  //   포커스를 가져가면 WASD·스페이스가 전부 검색창으로 들어가 조작 불능이 된다.
   const searchBox = pick<HTMLInputElement>('#inv-q');
-  if (searchBox) {
+  if (searchBox && !document.body.classList.contains('stage-dock')) {
     focusTimer = window.setTimeout(() => {
       // 미루는 사이에 화면이 닫혔을 수 있다
       if (searchBox.isConnected) searchBox.focus();

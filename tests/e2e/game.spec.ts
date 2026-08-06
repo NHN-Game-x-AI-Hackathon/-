@@ -212,6 +212,59 @@ test.describe('D. 대장간 · E. 인벤토리 (인게임 접근)', () => {
     expect(await physPaused(), '이어하기를 눌렀는데 멈춘 채다').toBe(false);
   });
 
+  test('[D4] 진입 직후 조작이 된다 — 도크가 포커스를 훔치면 안 된다', async ({ page }) => {
+    await enterGame(page, '조작');
+
+    // 도크(인벤 검색창)가 포커스를 가져갔다면 이 판은 이미 조작 불능이다
+    const focusInfo = await page.evaluate(() => ({
+      tag: document.activeElement?.tagName ?? '',
+      inDock: document.getElementById('ui-overlay')?.contains(document.activeElement) ?? false,
+    }));
+    expect(
+      focusInfo.tag === 'INPUT' && focusInfo.inDock,
+      `진입하자마자 도크 입력창(${focusInfo.tag})이 포커스를 잡고 있다`,
+    ).toBe(false);
+
+    const px = async () =>
+      page.evaluate(() => {
+        const g = (
+          window as unknown as {
+            game?: {
+              scene?: { scenes?: Array<Record<string, unknown> & { scene: { key: string } }> };
+            };
+          }
+        ).game;
+        const s = (g?.scene?.scenes ?? []).find((v) => v.scene.key === 'Stage') as
+          | { player?: { x: number } }
+          | undefined;
+        return s?.player?.x ?? 0;
+      });
+
+    // WASD 로 실제로 움직인다
+    const before = await px();
+    await page.keyboard.down('d');
+    await page.waitForTimeout(700);
+    await page.keyboard.up('d');
+    const after = await px();
+    console.log(`d 키 이동: ${Math.round(before)} → ${Math.round(after)}`);
+    expect(after, 'd(WASD) 를 눌렀는데 캐릭터가 안 움직인다').toBeGreaterThan(before + 30);
+  });
+
+  test('[D5] ESC 메뉴의 [끝내기] 가 실제로 로비로 보낸다', async ({ page }) => {
+    await enterGame(page, '끝내기');
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(600);
+
+    // 메뉴는 게임 영역(좌측 캔버스) 중앙에 그려진다 — [끝내기]는 중앙 +96px(줌 1.5 반영)
+    const box = await page.locator('canvas').boundingBox();
+    if (!box) throw new Error('canvas 없음');
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2 + 96);
+
+    await page.locator('#lb-enter').waitFor({ state: 'visible', timeout: 10_000 });
+    const dock = await page.evaluate(() => document.body.classList.contains('stage-dock'));
+    expect(dock, '로비로 왔는데 도크 모드가 안 풀렸다').toBe(false);
+  });
+
   test('[G3] 인벤토리 화면 밀도', async ({ page }) => {
     await enterGame(page, '밀도');
     await page.keyboard.press('i');
