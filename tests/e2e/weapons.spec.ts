@@ -1,0 +1,115 @@
+import { expect, test } from '@playwright/test';
+import { enterGame, login } from './helpers';
+
+/**
+ * 결정 17 — 무기 8종이 전부 "실제로 몹을 잡는가".
+ * 근접 5종은 부채꼴, 원거리 3종(활·총·스테프)은 투사체 경로를 지난다.
+ * 좌표·데미지 로그가 아니라 spawner.killCount(사망 처리 완료)로 판정한다 —
+ * 판정·넉백·사망·드랍 파이프라인 전체가 돌아야 카운트가 오른다.
+ */
+
+const MELEE = ['sword', 'greatsword', 'dagger', 'spear', 'axe'] as const;
+const RANGED = ['bow', 'gun', 'staff'] as const;
+
+interface StageProbe {
+  weaponClass: string;
+  killCount: number;
+}
+
+test('[W1] 무기 8종 전부 실제로 몹을 잡는다', async ({ page }) => {
+  test.setTimeout(180_000);
+  await enterGame(page, '무기검증');
+
+  // 스테이지 몹에게 맞아 죽으면 테스트가 무기와 무관하게 깨진다 — 체력만 보정
+  await page.evaluate(() => {
+    const g = (
+      window as unknown as {
+        game?: { scene?: { scenes?: Array<Record<string, unknown> & { scene: { key: string } }> } };
+      }
+    ).game;
+    const s = (g?.scene?.scenes ?? []).find((v) => v.scene.key === 'Stage') as Record<
+      string,
+      unknown
+    >;
+    (s as { hp: number }).hp = 100_000;
+  });
+
+  const classes: string[] = [...MELEE, ...RANGED];
+  for (const cls of classes) {
+    const result = await page.evaluate(async (weaponCls) => {
+      const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+      const g = (
+        window as unknown as {
+          game?: {
+            scene?: { scenes?: Array<Record<string, unknown> & { scene: { key: string } }> };
+          };
+        }
+      ).game;
+      const s = (g?.scene?.scenes ?? []).find((v) => v.scene.key === 'Stage') as {
+        weaponClass: string;
+        player: { x: number; y: number };
+        attack: {
+          setWeapon(c: string): void;
+          tryAttack(
+            px: number,
+            py: number,
+            facing: number,
+            mobs: unknown,
+            atk: number,
+            crit: number,
+            critDmg: number,
+          ): boolean;
+        };
+        spawner: {
+          killCount: number;
+          groundTop: number;
+          group: unknown;
+          summon(kind: string, x: number, y: number): void;
+        };
+      };
+
+      const ranged = weaponCls === 'bow' || weaponCls === 'gun' || weaponCls === 'staff';
+      const dist = ranged ? 320 : 50;
+
+      s.weaponClass = weaponCls;
+      s.attack.setWeapon(weaponCls);
+      const before = s.spawner.killCount;
+
+      // 과녁 소환 — 40px 위 출생 후 낙하하므로 정착을 기다린다
+      s.spawner.summon('slime', s.player.x + dist, s.spawner.groundTop);
+      await sleep(1200);
+
+      // atk 999 — 한 방이면 죽는다. 콤보/후딜 흐름을 지나며 세 번 시도한다
+      for (let i = 0; i < 3; i++) {
+        s.attack.tryAttack(s.player.x, s.player.y, 1, s.spawner.group, 999, 0, 150);
+        await sleep(500);
+      }
+
+      // 사망 처리(reap)는 다음 프레임 — 투사체 비행 포함 최대 3초 대기
+      const deadline = Date.now() + 3000;
+      while (Date.now() < deadline) {
+        if (s.spawner.killCount > before) return { ok: true, weaponClass: s.weaponClass };
+        await sleep(120);
+      }
+      return { ok: false, weaponClass: s.weaponClass };
+    }, cls);
+
+    expect(result.ok, `${cls} 가 몹을 처치하지 못했다`).toBe(true);
+    console.log(`${cls} ✓ 처치 확인`);
+  }
+});
+
+test('[W2] 랭킹 화면이 열리고 내용이 그려진다', async ({ page }) => {
+  await login(page, '랭킹검증');
+  await page.locator('#lb-enter').waitFor({ state: 'visible', timeout: 15_000 });
+
+  await page.evaluate(() => document.querySelector<HTMLElement>('[data-act="ranking"]')?.click());
+
+  // 패널 제목 + (순위 행 | 빈 상태 | 에러 안내) 중 하나는 반드시 그려져야 한다
+  await expect(page.getByText('최초 발견 랭킹')).toBeVisible({ timeout: 5000 });
+  await page.waitForSelector('.lb-rank-row, .lb-rank-empty, .hint', { timeout: 5000 });
+
+  // [뒤로]로 에피소드 화면 복귀
+  await page.locator('#lb-back').click();
+  await page.locator('#lb-enter').waitFor({ state: 'visible', timeout: 5000 });
+});

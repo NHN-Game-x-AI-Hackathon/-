@@ -9,9 +9,10 @@ import { closeInventory, openInventory } from '../ui/screens/Inventory';
 import {
   type LobbySelection,
   closeLobby,
-  lobbyToast,
   openLobby,
+  openRankingView,
   updateLobby,
+  updateRanking,
 } from '../ui/screens/Lobby';
 
 /**
@@ -52,8 +53,17 @@ export class LobbyScene extends Phaser.Scene {
       onEnter: (sel) => this.enterStage(sel),
       onForge: () => this.openForgeScreen(),
       onCodex: () => this.openCodexScreen(),
-      onRanking: () => lobbyToast('랭킹 화면은 아직 연결되지 않았습니다.'),
+      onRanking: () => this.openRankingScreen(),
     });
+  }
+
+  /** 최초 발견 랭킹 (결정 2). 로비 패널 안에서 갈아끼우므로 오버레이 전환이 없다 */
+  private openRankingScreen(): void {
+    openRankingView();
+    api
+      .ranking()
+      .then((res) => updateRanking(res.rows))
+      .catch(() => updateRanking('error'));
   }
 
   /** 대장간(§8). 닫으면 로비로 돌아온다 — 오버레이가 빈 화면으로 남지 않게 */

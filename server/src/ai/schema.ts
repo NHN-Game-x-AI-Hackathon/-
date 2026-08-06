@@ -33,7 +33,19 @@ export const FORGE_SCHEMA = {
     //   모델이 고를 값이 없으면 답 자체를 못 낸다.
     category: {
       type: 'string',
-      enum: ['sword', 'greatsword', 'dagger', 'helm', 'chest', 'legs'],
+      enum: [
+        'sword',
+        'greatsword',
+        'dagger',
+        'spear',
+        'axe',
+        'bow',
+        'gun',
+        'staff',
+        'helm',
+        'chest',
+        'legs',
+      ],
     },
     tier_hint: { type: 'string', enum: ['common', 'rare', 'epic', 'unique', 'legendary'] },
     flavor_ko: { type: 'string' },
@@ -112,7 +124,18 @@ export interface LlmForgeOutput {
   verdict: 'valid' | 'nonsense';
   reason_ko: string;
   result_name: string;
-  category: 'sword' | 'greatsword' | 'dagger' | 'helm' | 'chest' | 'legs';
+  category:
+    | 'sword'
+    | 'greatsword'
+    | 'dagger'
+    | 'spear'
+    | 'axe'
+    | 'bow'
+    | 'gun'
+    | 'staff'
+    | 'helm'
+    | 'chest'
+    | 'legs';
   tier_hint: 'common' | 'rare' | 'epic' | 'unique' | 'legendary';
   flavor_ko: string;
   options: {

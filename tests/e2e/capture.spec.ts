@@ -27,6 +27,13 @@ test('모든 화면 캡처', async ({ page }) => {
   await page.evaluate(() => document.querySelector<HTMLElement>('#lb-back')?.click());
   await page.waitForTimeout(400);
 
+  // 14. 최초 발견 랭킹 (번호는 추가 순서 — 화면 흐름상 로비 곁이라 여기서 찍는다)
+  await page.evaluate(() => document.querySelector<HTMLElement>('[data-act="ranking"]')?.click());
+  await page.waitForTimeout(900);
+  await page.screenshot({ path: `${DIR}/14-랭킹.png` });
+  await page.evaluate(() => document.querySelector<HTMLElement>('#lb-back')?.click());
+  await page.waitForTimeout(400);
+
   // 4·5. 인게임
   await page.locator('#lb-enter').click();
   await page.waitForTimeout(3200);

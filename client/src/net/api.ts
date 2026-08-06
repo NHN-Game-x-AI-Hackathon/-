@@ -4,6 +4,7 @@ import type {
   ForgeRequest,
   ForgeResponse,
   MeResponse,
+  RankingResponse,
   RunCompleteRequest,
   RunCompleteResponse,
 } from '@shared/types';
@@ -94,6 +95,10 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(req),
     }),
+
+  /** 최초 발견 랭킹 (결정 2). 지금은 first_discovery 하나뿐이다 */
+  ranking: (kind = 'first_discovery') =>
+    request<RankingResponse>(`/api/ranking/${encodeURIComponent(kind)}`),
 };
 
 // ── 클리어 기록 큐 (04_API명세 §폴백) ────────────

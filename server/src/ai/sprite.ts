@@ -46,6 +46,10 @@ const WEAPON_EN: Record<string, string> = {
   greatsword: 'huge two-handed greatsword',
   dagger: 'short dagger',
   spear: 'long spear',
+  axe: 'single-headed battle axe',
+  bow: 'wooden recurve bow, no arrow',
+  gun: 'antique flintlock pistol',
+  staff: 'wizard staff topped with a gem',
 };
 
 /** 방어구는 부위까지 말해야 한다. "piece of armor" 로만 주면 흉갑만 그린다 */

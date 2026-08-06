@@ -10,7 +10,15 @@ export type Tier = 'common' | 'rare' | 'epic' | 'unique' | 'legendary';
 export type ItemKind = 'weapon' | 'armor' | 'material';
 
 /** 사전 정의된 무기 카테고리 — AI는 이 목록 밖으로 나갈 수 없다 */
-export type WeaponClass = 'sword' | 'greatsword' | 'dagger' | 'spear';
+export type WeaponClass =
+  | 'sword'
+  | 'greatsword'
+  | 'dagger'
+  | 'spear'
+  | 'axe'
+  | 'bow'
+  | 'gun'
+  | 'staff';
 
 export type ArmorSlot = 'helm' | 'chest' | 'legs';
 
@@ -269,6 +277,18 @@ export interface RunCompleteResponse {
   /** 갱신된 값 — 로비가 즉시 해금 상태를 다시 그릴 수 있게 돌려준다 */
   episodesCleared: number;
   bestClearMs: number | null;
+}
+
+// ── 랭킹 (260805 결정 2 — 최초 발견의 주 보상) ──
+
+export interface RankingRow {
+  nick: string;
+  score: number;
+}
+
+export interface RankingResponse {
+  kind: string;
+  rows: RankingRow[];
 }
 
 // ── API 공통 ─────────────────────────────────

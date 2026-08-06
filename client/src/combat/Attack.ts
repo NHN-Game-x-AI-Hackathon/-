@@ -77,6 +77,23 @@ export const COMBO_PROFILE: Record<WeaponClass, ComboStep[]> = {
     { damage: 1.05, reachMul: 1.1, arcMul: 1.0, knockback: 180, windupMs: 110, activeMs: 90 },
     { damage: 1.75, reachMul: 1.3, arcMul: 1.15, knockback: 420, windupMs: 150, activeMs: 110 },
   ],
+  // 2타 · 480ms · reach 72 · arc 120 — 검과 대검 사이. 사이클 1.28s, 배수합 3.0
+  axe: [
+    { damage: 1.3, reachMul: 1.0, arcMul: 1.0, knockback: 260, windupMs: 180, activeMs: 120 },
+    { damage: 1.7, reachMul: 1.15, arcMul: 1.15, knockback: 480, windupMs: 200, activeMs: 140 },
+  ],
+  // ── 원거리. reachMul/arcMul 은 안 쓰고 damage/knockback/windupMs 만 의미가 있다.
+  //    DPS 는 근접의 ~80% — 거리가 이미 방어다.
+  // 1발 · 시위 200ms — 묵직한 한 발. 사이클 0.90s, 배수합 1.7
+  bow: [{ damage: 1.7, reachMul: 1, arcMul: 1, knockback: 90, windupMs: 200, activeMs: 0 }],
+  // 3연발 · 가볍고 빠르다. 사이클 1.10s, 배수합 2.04
+  gun: [
+    { damage: 0.68, reachMul: 1, arcMul: 1, knockback: 40, windupMs: 60, activeMs: 0 },
+    { damage: 0.68, reachMul: 1, arcMul: 1, knockback: 40, windupMs: 55, activeMs: 0 },
+    { damage: 0.68, reachMul: 1, arcMul: 1, knockback: 60, windupMs: 55, activeMs: 0 },
+  ],
+  // 1발 · 관통 2 — 줄 세우면 이득. 사이클 0.82s, 배수합 1.5
+  staff: [{ damage: 1.5, reachMul: 1, arcMul: 1, knockback: 120, windupMs: 150, activeMs: 0 }],
 };
 
 /** 콤보 마지막 타 이후 후딜(ms). GDD §5.2 는 한손검 0.25s 기준 */
@@ -85,6 +102,10 @@ const ENDLAG_MS: Record<WeaponClass, number> = {
   greatsword: 400,
   dagger: 150,
   spear: 300,
+  axe: 320,
+  bow: 280,
+  gun: 380,
+  staff: 300,
 };
 
 interface PendingSwing {
@@ -99,6 +120,49 @@ interface PendingSwing {
   log: SwingHitLog<Mob>;
 }
 
+/** windupMs 뒤에 발사될 원거리 한 발 */
+interface PendingShot {
+  x: number;
+  y: number;
+  facing: 1 | -1;
+  step: ComboStep;
+  fireAt: number;
+  mobs: Phaser.Physics.Arcade.Group;
+  atk: number;
+  crit: number;
+  critDmg: number;
+}
+
+/** 날아가는 중인 투사체. Phaser 물리 대신 직접 적분한다 — 몹 볼트(MobSpawner)와 같은 방식 */
+interface Projectile {
+  img: Phaser.GameObjects.Image;
+  vx: number;
+  startX: number;
+  range: number;
+  pierceLeft: number;
+  hit: Set<Mob>;
+  step: ComboStep;
+  facing: 1 | -1;
+  mobs: Phaser.Physics.Arcade.Group;
+  atk: number;
+  crit: number;
+  critDmg: number;
+}
+
+export interface ShootInfo {
+  x: number;
+  y: number;
+  facing: 1 | -1;
+  weaponClass: WeaponClass;
+}
+
+/** 투사체 텍스처 키 — 클래스별 생김새가 다르다 */
+const PROJECTILE_KEY: Partial<Record<WeaponClass, string>> = {
+  bow: 'proj-arrow',
+  gun: 'proj-bullet',
+  staff: 'proj-bolt',
+};
+
 export class WeaponAttack extends Phaser.Events.EventEmitter {
   private readonly scene: Phaser.Scene;
   private weaponClass: WeaponClass;
@@ -110,17 +174,56 @@ export class WeaponAttack extends Phaser.Events.EventEmitter {
   private comboExpiresAt = 0;
   private endingCombo = false;
   private pending: PendingSwing | null = null;
+  private pendingShot: PendingShot | null = null;
+  private readonly projectiles: Projectile[] = [];
 
   constructor(scene: Phaser.Scene, weaponClass: WeaponClass) {
     super();
     this.scene = scene;
     this.weaponClass = weaponClass;
+    this.ensureProjectileTextures();
+  }
+
+  private ensureProjectileTextures(): void {
+    const t = this.scene.textures;
+    if (!t.exists('proj-arrow')) {
+      const g = this.scene.add.graphics();
+      g.fillStyle(0xc9b98a, 1);
+      g.fillRect(0, 3, 16, 2); // 살대
+      g.fillStyle(0xd8dee4, 1);
+      g.fillTriangle(16, 0, 16, 8, 21, 4); // 촉
+      g.fillStyle(0x8a6f4a, 1);
+      g.fillRect(0, 1, 4, 6); // 깃
+      g.generateTexture('proj-arrow', 21, 8);
+      g.destroy();
+    }
+    if (!t.exists('proj-bullet')) {
+      const g = this.scene.add.graphics();
+      g.fillStyle(0xffe9a8, 1);
+      g.fillCircle(4, 3, 3);
+      g.fillStyle(0xfff7dd, 1);
+      g.fillCircle(3, 2, 1.3);
+      g.generateTexture('proj-bullet', 8, 6);
+      g.destroy();
+    }
+    if (!t.exists('proj-bolt')) {
+      const g = this.scene.add.graphics();
+      g.fillStyle(0x9a6cff, 0.45);
+      g.fillCircle(7, 7, 7);
+      g.fillStyle(0xc9aaff, 1);
+      g.fillCircle(7, 7, 4);
+      g.fillStyle(0xffffff, 0.9);
+      g.fillCircle(6, 6, 1.8);
+      g.generateTexture('proj-bolt', 14, 14);
+      g.destroy();
+    }
   }
 
   setWeapon(weaponClass: WeaponClass): void {
     if (weaponClass === this.weaponClass) return;
     this.weaponClass = weaponClass;
     this.pending = null;
+    this.pendingShot = null; // 이미 날아간 투사체는 계속 난다 — 쏜 화살은 무기를 바꿔도 화살이다
     this.swingEndAt = 0;
     this.nextReadyAt = 0;
     if (this.combo > 0 || this.endingCombo) {
@@ -154,17 +257,32 @@ export class WeaponAttack extends Phaser.Events.EventEmitter {
     const reach = spec.reach * step.reachMul;
     const arc = Math.min(spec.arc * step.arcMul, 360);
 
-    this.pending = {
-      sector: { x: px, y: py, facing, reach, arc },
-      step,
-      activeFrom: time + step.windupMs,
-      activeTo: time + step.windupMs + step.activeMs,
-      mobs,
-      atk,
-      crit,
-      critDmg,
-      log: new SwingHitLog<Mob>(),
-    };
+    if (spec.projectile) {
+      // 원거리 — 부채꼴 대신 windup 뒤 투사체 한 발. 쿨다운·콤보 흐름은 근접과 같다
+      this.pendingShot = {
+        x: px + facing * 16,
+        y: py - 4,
+        facing,
+        step,
+        fireAt: time + step.windupMs,
+        mobs,
+        atk,
+        crit,
+        critDmg,
+      };
+    } else {
+      this.pending = {
+        sector: { x: px, y: py, facing, reach, arc },
+        step,
+        activeFrom: time + step.windupMs,
+        activeTo: time + step.windupMs + step.activeMs,
+        mobs,
+        atk,
+        crit,
+        critDmg,
+        log: new SwingHitLog<Mob>(),
+      };
+    }
 
     const isFinal = index >= steps.length - 1;
     this.swingEndAt = time + spec.swingMs;
@@ -173,7 +291,10 @@ export class WeaponAttack extends Phaser.Events.EventEmitter {
     this.combo = isFinal ? 0 : index + 1;
     this.endingCombo = isFinal;
 
-    const info: SwingInfo = { comboIndex: index, reach, arc, facing };
+    // 원거리의 swing 은 반동 플릭 — Effects 가 작은 부채꼴로 손맛만 준다
+    const info: SwingInfo = spec.projectile
+      ? { comboIndex: index, reach: 26, arc: 28, facing }
+      : { comboIndex: index, reach, arc, facing };
     this.emit('swing', info);
     return true;
   }
@@ -184,6 +305,13 @@ export class WeaponAttack extends Phaser.Events.EventEmitter {
       this.resolve(swing);
       if (time >= swing.activeTo) this.pending = null;
     }
+
+    const shot = this.pendingShot;
+    if (shot !== null && time >= shot.fireAt) {
+      this.pendingShot = null;
+      this.fire(shot);
+    }
+    if (this.projectiles.length > 0) this.updateProjectiles();
 
     if (time < this.nextReadyAt) return;
 
@@ -212,19 +340,115 @@ export class WeaponAttack extends Phaser.Events.EventEmitter {
       if (!sectorHitsCircle(swing.sector, { x: mob.x, y: mob.y, radius: mob.spec.radius }))
         continue;
       if (!swing.log.tryHit(mob)) continue;
+      this.applyHit(
+        mob,
+        swing.sector.x,
+        swing.sector.facing,
+        swing.step,
+        swing.atk,
+        swing.crit,
+        swing.critDmg,
+      );
+    }
+  }
 
-      // 크리 판정 난수를 computeDamage 와 공유해야 표시(isCrit)와 실제 데미지가 어긋나지 않는다
-      const roll = Math.random();
-      const isCrit = roll < swing.crit / 100;
+  /**
+   * 피해 적용 한 곳 — 근접 부채꼴이든 투사체든 반드시 여기를 지난다.
+   * computeDamage 를 안 거친 피해가 생기는 순간 AI 장비 검증이 거짓이 된다 (원칙 2).
+   */
+  private applyHit(
+    mob: Mob,
+    sourceX: number,
+    facing: 1 | -1,
+    step: ComboStep,
+    atk: number,
+    crit: number,
+    critDmg: number,
+  ): void {
+    // 크리 판정 난수를 computeDamage 와 공유해야 표시(isCrit)와 실제 데미지가 어긋나지 않는다
+    const roll = Math.random();
+    const isCrit = roll < crit / 100;
 
-      const raw = computeDamage(swing.atk * swing.step.damage, swing.crit, swing.critDmg, 0, roll);
-      // 방패병 전방 감소 등 — 몹이 스스로 판단한다
-      const damage = Math.max(1, Math.round(raw * mob.damageMultiplierFrom(swing.sector.x)));
+    const raw = computeDamage(atk * step.damage, crit, critDmg, 0, roll);
+    // 방패병 전방 감소 등 — 몹이 스스로 판단한다
+    const damage = Math.max(1, Math.round(raw * mob.damageMultiplierFrom(sourceX)));
 
-      const killed = mob.takeDamage(damage, swing.sector.facing * swing.step.knockback);
+    const killed = mob.takeDamage(damage, facing * step.knockback);
 
-      const info: HitInfo = { mob, damage, isCrit, killed, x: mob.x, y: mob.y };
-      this.emit('hit', info);
+    const info: HitInfo = { mob, damage, isCrit, killed, x: mob.x, y: mob.y };
+    this.emit('hit', info);
+  }
+
+  // ── 투사체 ───────────────────────────────────
+
+  private fire(shot: PendingShot): void {
+    const spec = WEAPON_SPEC[this.weaponClass];
+    const proj = spec.projectile;
+    if (!proj) return; // windup 중에 근접으로 바꾼 경우 — 쏘지 않는다
+
+    const key = PROJECTILE_KEY[this.weaponClass] ?? 'proj-bullet';
+    const img = this.scene.add
+      .image(shot.x, shot.y, key)
+      .setDepth(7)
+      .setFlipX(shot.facing === -1);
+
+    this.projectiles.push({
+      img,
+      vx: shot.facing * proj.speed,
+      startX: shot.x,
+      range: proj.range,
+      pierceLeft: proj.pierce ?? 1,
+      hit: new Set(),
+      step: shot.step,
+      facing: shot.facing,
+      mobs: shot.mobs,
+      atk: shot.atk,
+      crit: shot.crit,
+      critDmg: shot.critDmg,
+    });
+
+    const info: ShootInfo = {
+      x: shot.x,
+      y: shot.y,
+      facing: shot.facing,
+      weaponClass: this.weaponClass,
+    };
+    this.emit('shoot', info);
+  }
+
+  private updateProjectiles(): void {
+    const dt = this.scene.game.loop.delta / 1000;
+    const bounds = this.scene.physics.world.bounds;
+
+    for (let i = this.projectiles.length - 1; i >= 0; i--) {
+      const p = this.projectiles[i];
+      if (!p) continue;
+      p.img.x += p.vx * dt;
+
+      const gone =
+        Math.abs(p.img.x - p.startX) >= p.range ||
+        p.img.x < bounds.x - 40 ||
+        p.img.x > bounds.right + 40;
+
+      if (!gone) {
+        for (const obj of p.mobs.getChildren()) {
+          const mob = obj as Mob;
+          if (!mob.active || mob.hp <= 0 || p.hit.has(mob)) continue;
+          // 납작한 히트박스 — 투사체는 수평으로 난다. 세로는 몸통 높이만큼만 본다
+          if (Math.abs(mob.x - p.img.x) > mob.spec.radius + 10) continue;
+          if (Math.abs(mob.y - p.img.y) > mob.spec.radius + 16) continue;
+
+          p.hit.add(mob);
+          this.applyHit(mob, p.img.x, p.facing, p.step, p.atk, p.crit, p.critDmg);
+          p.pierceLeft--;
+          if (p.pierceLeft <= 0) break;
+        }
+      }
+
+      if (gone || p.pierceLeft <= 0) {
+        p.img.destroy();
+        this.projectiles.splice(i, 1);
+      }
     }
   }
 }

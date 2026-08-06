@@ -27,7 +27,7 @@ import {
   MILESTONE_PER_POINT,
   SESSION_CAP_MS,
 } from '@shared/constants';
-import type { Difficulty, PlayerProfile } from '@shared/types';
+import type { Difficulty, PlayerProfile, RankingRow } from '@shared/types';
 import { escapeHtml, overlay } from '../Overlay';
 import { button, hintLine, panel, tierBadge, toast } from '../components';
 
@@ -113,7 +113,7 @@ const DIFFICULTY_UNLOCK_KO: Record<Difficulty, string> = {
   hard: `노말 ${Math.round(HARD_UNLOCK_MS / 60000)}분 내 클리어`,
 };
 
-type Step = 'episode' | 'difficulty';
+type Step = 'episode' | 'difficulty' | 'ranking';
 
 // ── 헬퍼 ──────────────────────────────────────
 
@@ -203,6 +203,40 @@ function difficultyBody(sel: LobbySelection, p: PlayerProfile): string {
 
   return `<div class="lb-cols">${cards}</div>
     ${hintLine(`한 판은 최속 ${FASTEST_CLEAR_MIN}분이면 끝납니다. ${minutes(SESSION_CAP_MS)}분은 상한일 뿐입니다.`, 'plain')}`;
+}
+
+/** 최초 발견 랭킹 (결정 2). 각인 수가 곧 점수다 — 최초 발견의 주 보상은 이 순위표다 */
+function rankingBody(rt: LobbyRuntime): string {
+  if (rt.rankingError) {
+    return hintLine('랭킹을 불러오지 못했습니다. 잠시 후 다시 열어 주세요.', 'warn');
+  }
+  if (rt.rankingRows === null) {
+    return `<div class="lb-rank-empty">순위를 불러오는 중…</div>`;
+  }
+  if (rt.rankingRows.length === 0) {
+    return `<div class="lb-rank-empty">
+      아직 아무도 이름을 새기지 못했습니다.<br/>
+      대장간에서 새 조합을 처음 벼려낸 사람이 이 자리에 오릅니다.
+    </div>`;
+  }
+
+  const myNick = rt.data.nick;
+  const rows = rt.rankingRows
+    .map((r, i) => {
+      const mine = r.nick === myNick;
+      return `<div class="lb-rank-row${mine ? ' is-me' : ''}">
+        <span class="lb-rank-no">${i + 1}</span>
+        <span class="lb-rank-nick">${escapeHtml(r.nick)}${mine ? ' <span class="lb-rank-me">나</span>' : ''}</span>
+        <span class="lb-rank-score">각인 ${r.score}</span>
+      </div>`;
+    })
+    .join('');
+  return `<div class="lb-rank">${rows}</div>
+    ${hintLine('아무도 만든 적 없는 조합을 처음 벼려내면 그 장비에 이름이 새겨집니다.', 'plain')}`;
+}
+
+function rankingFoot(): string {
+  return `${button('뒤로', { id: 'lb-back', data: { act: 'back' } })}`;
 }
 
 function summary(sel: LobbySelection): string {
@@ -353,6 +387,41 @@ const STYLE = `<style>
   display: flex; justify-content: center;
   pointer-events: none; z-index: var(--z-toast);
 }
+
+/* ── 최초 발견 랭킹 ── */
+.lb-rank { display: flex; flex-direction: column; gap: 2px; }
+.lb-rank-row {
+  display: flex; align-items: center; gap: var(--s-3);
+  padding: var(--s-2) var(--s-3);
+  border-radius: var(--r-3);
+  background: var(--raised);
+}
+.lb-rank-row.is-me { box-shadow: inset 0 0 0 1px var(--brass); background: var(--raised-hi); }
+.lb-rank-no {
+  flex: 0 0 26px; text-align: right;
+  font-family: var(--font-num); font-variant-numeric: tabular-nums;
+  font-size: var(--fs-3); color: var(--ink-3);
+}
+.lb-rank-row:nth-child(-n + 3) .lb-rank-no { color: var(--ink); font-weight: 700; }
+.lb-rank-nick {
+  flex: 1 1 auto; min-width: 0;
+  font-size: var(--fs-4); font-weight: 700; color: var(--ink);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.lb-rank-me {
+  font-size: var(--fs-1); font-weight: 400; color: var(--ink-2);
+  padding: 1px 6px; border-radius: var(--r-3);
+  box-shadow: inset 0 0 0 1px var(--control);
+}
+.lb-rank-score {
+  flex: 0 0 auto;
+  font-family: var(--font-num); font-variant-numeric: tabular-nums;
+  font-size: var(--fs-3); color: var(--ink-2);
+}
+.lb-rank-empty {
+  padding: var(--s-6) var(--s-4); text-align: center;
+  font-size: var(--fs-3); color: var(--ink-3); line-height: 1.7;
+}
 </style>`;
 
 // ── 상태 ──────────────────────────────────────
@@ -362,6 +431,9 @@ interface LobbyRuntime {
   handlers: LobbyHandlers;
   sel: LobbySelection;
   step: Step;
+  /** 랭킹 화면 상태. null = 아직 로딩 중 */
+  rankingRows: RankingRow[] | null;
+  rankingError: boolean;
 }
 
 let runtime: LobbyRuntime | null = null;
@@ -387,10 +459,15 @@ function render(): void {
           subtitle: `1 / ${EPISODES.length} 개방 · 최속 클리어 ${FASTEST_CLEAR_MIN}분`,
           footerHtml: episodeFoot(sel),
         })
-      : panel('난이도', difficultyBody(sel, data.profile), {
-          subtitle: `에피소드 ${sel.episodeId}`,
-          footerHtml: difficultyFoot(sel),
-        });
+      : step === 'ranking'
+        ? panel('최초 발견 랭킹', rankingBody(runtime), {
+            subtitle: '처음 벼려낸 사람의 이름이 남는다',
+            footerHtml: rankingFoot(),
+          })
+        : panel('난이도', difficultyBody(sel, data.profile), {
+            subtitle: `에피소드 ${sel.episodeId}`,
+            footerHtml: difficultyFoot(sel),
+          });
 
   const html = `${STYLE}
     <div class="lb-wrap">${panelHtml}</div>
@@ -406,7 +483,7 @@ function render(): void {
   node.addEventListener('keydown', onKeyDown);
 
   const refocus = focusId ? node.querySelector<HTMLElement>(`#${CSS.escape(focusId)}`) : null;
-  (refocus ?? node.querySelector<HTMLElement>('#lb-enter'))?.focus();
+  (refocus ?? node.querySelector<HTMLElement>('#lb-enter, #lb-back'))?.focus();
 }
 
 /** div[role=button] 은 Enter/Space 를 스스로 처리하지 않는다. 여기서 채워 넣는다 */
@@ -495,7 +572,7 @@ export function openLobby(
     },
     data,
   );
-  runtime = { data, handlers, sel, step: 'episode' };
+  runtime = { data, handlers, sel, step: 'episode', rankingRows: null, rankingError: false };
   render();
 }
 
@@ -504,6 +581,22 @@ export function updateLobby(data: LobbyData): void {
   if (!runtime) return;
   runtime.data = data;
   runtime.sel = normalize(runtime.sel, data);
+  render();
+}
+
+/** 랭킹 화면을 연다 (로딩 상태). 데이터는 LobbyScene 이 받아서 updateRanking 으로 넣는다 */
+export function openRankingView(): void {
+  if (!runtime) return;
+  runtime.step = 'ranking';
+  runtime.rankingRows = null;
+  runtime.rankingError = false;
+  render();
+}
+
+export function updateRanking(rows: RankingRow[] | 'error'): void {
+  if (!runtime || runtime.step !== 'ranking') return; // 기다리다 나갔으면 조용히 버린다
+  if (rows === 'error') runtime.rankingError = true;
+  else runtime.rankingRows = rows;
   render();
 }
 

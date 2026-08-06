@@ -25,7 +25,16 @@ import {
 } from '@shared/types';
 import type { LlmForgeOutput } from './schema';
 
-const VALID_CATEGORIES: readonly WeaponClass[] = ['sword', 'greatsword', 'dagger'];
+const VALID_CATEGORIES: readonly WeaponClass[] = [
+  'sword',
+  'greatsword',
+  'dagger',
+  'spear',
+  'axe',
+  'bow',
+  'gun',
+  'staff',
+];
 /** 방어구 카테고리. 실제 부위는 서버가 투입물에서 정하므로 값 자체는 쓰이지 않는다 */
 const ARMOR_CATEGORIES: readonly string[] = ['helm', 'chest', 'legs'];
 const TRIGGERS: readonly Trigger[] = [
@@ -184,8 +193,53 @@ export function rollStats(tier: Tier, seed: string): Stats {
 // 각반인데 "장갑", 투구인데 "~검" 같은 어긋남을 코드로 막는다.
 // 프롬프트 힌트만으로는 LLM 이 어겨도 통과됐다 — 실제로 「봉인된 가죽 장갑」이 나왔다.
 
-const WEAPON_NAME_HINTS = ['검', '도', '단검', '대검', '창', '칼', '날'];
+const WEAPON_NAME_HINTS = [
+  '검',
+  '도',
+  '단검',
+  '대검',
+  '창',
+  '칼',
+  '날',
+  '도끼',
+  '활',
+  '총',
+  '스테프',
+  '지팡이',
+  '완드',
+];
 const ARMOR_NAME_HINTS = ['투구', '갑옷', '흉갑', '갑', '각반', '부츠', '장화', '헬름', '메일'];
+
+/**
+ * 무기 클래스별 이름 어미 (결정 14 — "검이면 검만").
+ * 이름 끝이 다른 클래스를 말하면 거른다. 긴 어미부터 봐야 "단검"이 "검"으로 안 읽힌다.
+ * 어느 클래스도 말하지 않는 끝("~송곳니")은 통과 — 과하게 조이면 창의성이 죽는다.
+ */
+const CLASS_NAME_HINTS: Record<WeaponClass, string[]> = {
+  sword: ['검', '도', '세이버', '블레이드'],
+  greatsword: ['대검', '참마도', '그레이트소드'],
+  dagger: ['단검', '단도', '비수', '대거'],
+  spear: ['창', '스피어', '랜스', '미늘창'],
+  axe: ['도끼', '액스', '부월', '손도끼'],
+  bow: ['활', '보우', '궁'],
+  gun: ['총', '화승총', '권총', '장총', '건'],
+  staff: ['스테프', '지팡이', '스태프', '완드'],
+};
+
+/** 이름 끝이 말하는 무기 클래스. 가장 긴 어미가 이긴다 — 없으면 null */
+export function classSignaledByName(name: string): WeaponClass | null {
+  let best: WeaponClass | null = null;
+  let bestLen = 0;
+  for (const [cls, hints] of Object.entries(CLASS_NAME_HINTS) as [WeaponClass, string[]][]) {
+    for (const h of hints) {
+      if (h.length > bestLen && name.endsWith(h)) {
+        best = cls;
+        bestLen = h.length;
+      }
+    }
+  }
+  return best;
+}
 
 /**
  * 그 부위가 **아닌** 이름의 어미. '장갑'·'건틀릿'은 존재하지 않는 부위라 전 부위 금지 —
@@ -221,6 +275,11 @@ export interface VerifyOpts {
   expectedKind?: 'weapon' | 'armor';
   /** 방어구일 때의 부위 — 다른 부위 어미("각반"인데 "투구")를 거른다 */
   armorSlot?: string;
+  /**
+   * 베이스 무기의 클래스 (결정 14 — 검을 넣으면 검이 나온다).
+   * category 도 이름 어미도 이 클래스와 어긋나면 거부한다.
+   */
+  expectedWeaponClass?: WeaponClass;
 }
 
 // ── 본체 ───────────────────────────────────────
@@ -237,8 +296,17 @@ export function verify(raw: LlmForgeOutput, seed: string, opts: VerifyOpts = {})
   //    방어구 값(helm/chest/legs)도 허용한다. 실제 부위는 서버가 투입물에서 정하므로
   //    여기서는 "열거값 안에 있는가"만 본다. weaponClass 는 무기일 때만 쓰인다.
   const isArmorCategory = ARMOR_CATEGORIES.some((c) => c === raw.category);
-  const weaponClass = isArmorCategory ? 'sword' : VALID_CATEGORIES.find((c) => c === raw.category);
+  let weaponClass = isArmorCategory ? 'sword' : VALID_CATEGORIES.find((c) => c === raw.category);
   if (!weaponClass) return { ok: false, reasonKo: '대장장이가 형태를 잡지 못했다.' };
+
+  // 1.5. 검을 넣으면 검이 나온다 (결정 14). LLM 이 다른 클래스를 골랐으면
+  //      틀린 판정이 아니라 나쁜 응답이다 — transient 로 두어 캐시에 안 굳는다.
+  if (opts.expectedWeaponClass !== undefined && !isArmorCategory) {
+    if (weaponClass !== opts.expectedWeaponClass) {
+      return { ok: false, reasonKo: '결과가 베이스의 형태를 벗어났다.', transient: true };
+    }
+    weaponClass = opts.expectedWeaponClass;
+  }
 
   // 2. 이름 — 금칙어·길이에 더해, 형태와 어긋난 이름을 거른다 (결정 13·14)
   const name = sanitizeName(raw.result_name);
@@ -246,6 +314,13 @@ export function verify(raw: LlmForgeOutput, seed: string, opts: VerifyOpts = {})
   if (opts.expectedKind && !nameMatchesKind(name, opts.expectedKind, opts.armorSlot)) {
     // 이름이 나빴을 뿐 조합 자체가 틀린 게 아니다 — 캐시에 굳히지 않는다
     return { ok: false, reasonKo: '이름이 형태와 어긋나 벼릴 수 없었다.', transient: true };
+  }
+  // 이름 끝이 다른 무기 클래스를 말하면 거른다 — "활"인데 「…검」이 나오면 안 된다
+  if (opts.expectedWeaponClass !== undefined && opts.expectedKind === 'weapon') {
+    const signaled = classSignaledByName(name);
+    if (signaled !== null && signaled !== opts.expectedWeaponClass) {
+      return { ok: false, reasonKo: '이름이 형태와 어긋나 벼릴 수 없었다.', transient: true };
+    }
   }
 
   // 3. 옵션 — 개수 상한은 등급이 정한다.

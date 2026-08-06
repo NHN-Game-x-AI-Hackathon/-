@@ -108,13 +108,15 @@ export interface WeaponSpec {
   prefix: string;
   combo: number;
   swingMs: number;
-  /** px, grip_main 기준 */
+  /** px, grip_main 기준. 원거리는 투사체 사거리 표기용 */
   reach: number;
   /** deg */
   arc: number;
   hands: 1 | 2;
   /** P0 구현 대상인가 */
   p0: boolean;
+  /** 있으면 원거리 무기 — 부채꼴 대신 투사체를 쏜다. pierce = 관통 대상 수(기본 1) */
+  projectile?: { speed: number; range: number; pierce?: number };
 }
 
 export const WEAPON_SPEC: Record<WeaponClass, WeaponSpec> = {
@@ -122,6 +124,50 @@ export const WEAPON_SPEC: Record<WeaponClass, WeaponSpec> = {
   greatsword: { prefix: 'gs', combo: 2, swingMs: 650, reach: 96, arc: 150, hands: 2, p0: true },
   dagger: { prefix: 'dg', combo: 4, swingMs: 200, reach: 44, arc: 70, hands: 1, p0: true },
   spear: { prefix: 'sp', combo: 3, swingMs: 450, reach: 120, arc: 45, hands: 2, p0: false },
+  axe: { prefix: 'ax', combo: 2, swingMs: 480, reach: 72, arc: 120, hands: 1, p0: false },
+  // 원거리 3종 — 근접(34~36 DPS)보다 낮게 잡는다. 거리 자체가 방어력이다 (결정 17)
+  bow: {
+    prefix: 'bw',
+    combo: 1,
+    swingMs: 620,
+    reach: 560,
+    arc: 0,
+    hands: 2,
+    p0: false,
+    projectile: { speed: 980, range: 560 },
+  },
+  gun: {
+    prefix: 'gn',
+    combo: 3,
+    swingMs: 240,
+    reach: 460,
+    arc: 0,
+    hands: 1,
+    p0: false,
+    projectile: { speed: 1500, range: 460 },
+  },
+  staff: {
+    prefix: 'st',
+    combo: 1,
+    swingMs: 520,
+    reach: 520,
+    arc: 0,
+    hands: 2,
+    p0: false,
+    projectile: { speed: 760, range: 520, pierce: 2 },
+  },
+};
+
+/** UI·프롬프트 공용 한글 라벨. 화면에 'sword' 같은 원문이 새면 안 된다 */
+export const WEAPON_CLASS_KO: Record<WeaponClass, string> = {
+  sword: '검',
+  greatsword: '대검',
+  dagger: '단검',
+  spear: '창',
+  axe: '도끼',
+  bow: '활',
+  gun: '총',
+  staff: '스테프',
 };
 
 export const COMBO_RECOVERY_MS = 250;

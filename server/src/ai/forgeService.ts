@@ -31,6 +31,7 @@ import {
   MILESTONE_ON_DISCOVERY,
   MILESTONE_ON_FIRST_DISCOVERY,
   ONBOARDING_FORGE_COUNT,
+  WEAPON_CLASS_KO,
 } from '@shared/constants';
 import { destroyChance, seededRng } from '@shared/formula';
 import type {
@@ -149,7 +150,11 @@ const ARMOR_KO: Record<string, string> = {
 
 /** 결과가 될 형태를 한국어로. 이름과 부위가 어긋나는 것을 막는다 (결정 13·14) */
 function shapeKo(base: Archetype): string {
-  if (base.kind !== 'armor') return '무기';
+  if (base.kind !== 'armor') {
+    // 검을 넣으면 검이 나온다 — 클래스까지 못박아야 활 베이스에서 "…검"이 안 나온다
+    const ko = WEAPON_CLASS_KO[base.weaponClass ?? 'sword'];
+    return `무기(${ko}) — category와 이름 모두 ${ko}이어야 한다`;
+  }
   return ARMOR_KO[base.armorSlot ?? 'chest'] ?? '방어구';
 }
 
@@ -480,6 +485,7 @@ export async function forge(
     baseTier: v.baseTier,
     expectedKind: isArmor ? 'armor' : 'weapon',
     armorSlot: isArmor ? shaper.armorSlot : undefined,
+    expectedWeaponClass: isArmor ? undefined : (shaper.weaponClass ?? 'sword'),
   });
 
   if (!result.ok) {
@@ -506,6 +512,16 @@ export async function forge(
   // 등급 하한(결정 12)이 이름 충돌로 우회된다. 레전드리를 태우고 커먼을 받는 일은 없어야 한다.
   // 이름이 나빴을 뿐이므로 캐시에 굳히지 않는다(재시도하면 다른 이름이 나온다).
   if (existing !== null && tierRank(existing.baseTier) < tierRank(v.baseTier)) {
+    return transientFailure('이미 있는 이름과 겹쳐 벼리지 못했다. 다시 시도해 보라.');
+  }
+  // 이름 충돌로 형태 규칙(결정 14)이 우회되는 것도 막는다 —
+  // 활 베이스인데 기존 '검' 원형과 이름이 겹치면 결과가 검이 되어 버린다.
+  if (
+    existing !== null &&
+    (existing.kind !== shaper.kind ||
+      (!isArmor && (existing.weaponClass ?? 'sword') !== (shaper.weaponClass ?? 'sword')) ||
+      (isArmor && existing.armorSlot !== shaper.armorSlot))
+  ) {
     return transientFailure('이미 있는 이름과 겹쳐 벼리지 못했다. 다시 시도해 보라.');
   }
 

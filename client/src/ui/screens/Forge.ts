@@ -32,6 +32,7 @@ import {
   SIM_RUNS,
   TIERS,
   TIER_COLOR,
+  WEAPON_CLASS_KO,
 } from '@shared/constants';
 import type {
   Archetype,
@@ -849,7 +850,7 @@ function successHtml(res: ForgeResponse): string {
       <div class="forge-result" style="${tierVars(inst.tier)}">${escapeHtml(a.name)}</div>
       <div class="u-row" style="justify-content:center">
         ${tierBadge(inst.tier)}
-        ${chip(`${kindKo(a)}${a.weaponClass ? ` · ${a.weaponClass}` : ''}`)}
+        ${chip(`${kindKo(a)}${a.weaponClass ? ` · ${WEAPON_CLASS_KO[a.weaponClass]}` : ''}`)}
         ${res.simReport ? chip(`검증 ${res.simReport.runs}판 통과`, { glyph: '✓' }) : ''}
       </div>
       ${a.flavorKo ? `<p class="tip__flavor u-center">${escapeHtml(a.flavorKo)}</p>` : ''}

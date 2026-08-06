@@ -11,7 +11,7 @@
  *   각인 줄이다 — 남의 닉네임이 내 화면에 그려지는 유일한 지점이기 때문이다.
  */
 
-import { TIER_COLOR, TIER_LABEL_KO } from '@shared/constants';
+import { TIER_COLOR, TIER_LABEL_KO, WEAPON_CLASS_KO } from '@shared/constants';
 import {
   type Archetype,
   type Condition,
@@ -500,7 +500,7 @@ export function itemTooltip(item: ItemView, opts: TooltipOpts = {}): string {
     <div class="tip__name">${escapeHtml(archetype.name)}</div>
     <div class="tip__meta">
       ${tierBadge(instance.tier)}
-      <span class="tip__kind">${kindKo}${archetype.weaponClass ? ` · ${escapeHtml(archetype.weaponClass)}` : ''}</span>
+      <span class="tip__kind">${kindKo}${archetype.weaponClass ? ` · ${WEAPON_CLASS_KO[archetype.weaponClass]}` : ''}</span>
     </div>
     ${archetype.flavorKo ? `<p class="tip__flavor">${escapeHtml(archetype.flavorKo)}</p>` : ''}
     ${stats ? `<hr class="u-hr" />${stats}` : ''}
