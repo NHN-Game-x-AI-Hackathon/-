@@ -28,6 +28,8 @@
  * 바뀌면 "같은 종"으로 학습되지 않는다. 시드 PRNG만 쓴다.
  */
 
+import { TIER_COLOR } from '@shared/constants';
+import type { Tier, WeaponClass } from '@shared/types';
 import type Phaser from 'phaser';
 import type { MobKind } from '../entities/Mob';
 
@@ -771,15 +773,63 @@ const BOOT = '#2b1e16';
 const BRASS = '#d8a43a';
 const SCARF = '#f0c86a';
 
-function drawPlayer(ctx: Ctx, w: number, h: number, pose: Pose): void {
+// ── 페이퍼돌 (착장 시각화) ──────────────────────
+// 리깅(Spine)·메시 변형 대신 **레이어 합성**을 쓴다 — 장비가 바뀌면 같은 키로
+// 텍스처를 다시 굽는다. 46px 캔버스 4장이라 재베이크는 밀리초 단위다.
+
+/** 캐릭터에 실제로 입혀지는 것들. null = 기본 모습 */
+export interface PlayerLook {
+  weapon: WeaponClass | null;
+  helm: Tier | null;
+  chest: Tier | null;
+  legs: Tier | null;
+  avatar: { hair: string | null; top: string | null; bottom: string | null; back: string | null };
+}
+
+export const DEFAULT_LOOK: PlayerLook = {
+  weapon: 'sword',
+  helm: null,
+  chest: null,
+  legs: null,
+  avatar: { hair: null, top: null, bottom: null, back: null },
+};
+
+/** 등급 트림 = UI 의 TIER_COLOR — 화면 어디서든 같은 등급은 같은 색이다 */
+const TIER_TRIM = TIER_COLOR;
+
+/** 방어구 기본 금속색 — 등급 트림이 그 위에 얹힌다 */
+const ARMOR = '#6a7076';
+const ARMOR_LO = '#43484d';
+
+function drawPlayer(
+  ctx: Ctx,
+  w: number,
+  h: number,
+  pose: Pose,
+  look: PlayerLook = DEFAULT_LOOK,
+): void {
   const bob = pose === 'runB' ? 1 : 0;
   const airborne = pose === 'jump';
   const top = 3 + bob;
 
   if (!airborne) contactShadow(ctx, w * 0.5, h - 1.5, 9);
 
-  // 다리
-  ctx.strokeStyle = LEATHER;
+  // 등 뒤 망토 (아바타 back) — 모든 것보다 먼저, 몸 뒤에 깔린다
+  if (look.avatar.back !== null) {
+    ctx.beginPath();
+    ctx.moveTo(11, 15 + bob);
+    ctx.quadraticCurveTo(2, 24 + bob, 4, 40 + bob - (airborne ? 5 : 0));
+    ctx.lineTo(13, 33 + bob);
+    ctx.closePath();
+    ctx.fillStyle = look.avatar.back === 'ava_wolf_cloak' ? '#6d5b48' : '#54463a';
+    ctx.fill();
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
+
+  // 다리 — 각반(legs)을 입으면 가죽이 금속으로 바뀐다
+  ctx.strokeStyle = look.legs !== null ? ARMOR_LO : LEATHER;
   ctx.lineWidth = 5;
   ctx.lineCap = 'round';
   const legs: readonly (readonly [number, number, number, number])[] = airborne
@@ -807,13 +857,24 @@ function drawPlayer(ctx: Ctx, w: number, h: number, pose: Pose): void {
     ctx.lineTo(x1, y1);
     ctx.stroke();
   }
-  ctx.strokeStyle = BOOT;
+  ctx.strokeStyle = look.legs !== null ? ARMOR : BOOT;
   ctx.lineWidth = 5.5;
   for (const [, , x1, y1] of legs) {
     ctx.beginPath();
     ctx.moveTo(x1, y1);
     ctx.lineTo(x1 + 3, y1);
     ctx.stroke();
+  }
+  // 각반 트림 — 정강이에 등급색 한 줄. 작아도 색은 읽힌다
+  if (look.legs !== null) {
+    ctx.strokeStyle = TIER_TRIM[look.legs];
+    ctx.lineWidth = 1.6;
+    for (const [x0, y0, x1, y1] of legs) {
+      ctx.beginPath();
+      ctx.moveTo((x0 + x1) / 2, (y0 + bob + y1) / 2);
+      ctx.lineTo(x1, y1 - 1);
+      ctx.stroke();
+    }
   }
 
   // 목도리 — 뒤(왼쪽)로 흐른다. 정지해 있어도 방향이 읽힌다
@@ -830,14 +891,40 @@ function drawPlayer(ctx: Ctx, w: number, h: number, pose: Pose): void {
   ctx.stroke();
   ctx.restore();
 
-  // 몸통
+  // 몸통 — 갑옷(chest)을 입으면 튜닉이 금속 흉갑으로
   poly(ctx, [
     [10, 15 + bob],
     [21, 15 + bob],
     [23, 32 + bob],
     [9, 32 + bob],
   ]);
-  fillOutline(ctx, vgrad(ctx, 15 + bob, 32 + bob, TUNIC_HI, TUNIC, TUNIC_LO), 1.6);
+  if (look.chest !== null) {
+    fillOutline(ctx, vgrad(ctx, 15 + bob, 32 + bob, '#8b9299', ARMOR, ARMOR_LO), 1.6);
+    // 어깨선 트림 — 등급색
+    ctx.strokeStyle = TIER_TRIM[look.chest];
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(10, 16.5 + bob);
+    ctx.lineTo(21, 16.5 + bob);
+    ctx.stroke();
+  } else {
+    fillOutline(ctx, vgrad(ctx, 15 + bob, 32 + bob, TUNIC_HI, TUNIC, TUNIC_LO), 1.6);
+  }
+
+  // 앞치마 (아바타 top) — 몸통 위에 얹히는 가죽 판
+  if (look.avatar.top !== null) {
+    poly(ctx, [
+      [12, 18 + bob],
+      [20, 18 + bob],
+      [21.5, 31 + bob],
+      [10.5, 31 + bob],
+    ]);
+    ctx.fillStyle = look.avatar.top === 'ava_forge_apron' ? '#5d4433' : '#4d4438';
+    ctx.fill();
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
 
   // 허리띠 — 놋쇠는 사람을 가리킨다(tokens.css R1)
   ctx.fillStyle = LEATHER;
@@ -845,35 +932,110 @@ function drawPlayer(ctx: Ctx, w: number, h: number, pose: Pose): void {
   ctx.fillStyle = BRASS;
   ctx.fillRect(14.5, 26.4 + bob, 3, 2.6);
 
-  // 들고 있는 칼날 — 빈손 주인공은 "전투 게임"으로 안 읽힌다. 손보다 먼저 그려
-  // 그립이 손에 덮이게 한다. 지상에서는 앞-아래로 늘어뜨리고 공중에서는 앞-위로 치켜든다.
-  {
+  // 들고 있는 무기 — 클래스별 실루엣 (페이퍼돌의 핵심 레이어).
+  // 손보다 먼저 그려 그립이 손에 덮이게 한다. 캔버스가 30px 라 길이를 조절해 잘림을 막는다.
+  if (look.weapon !== null) {
     const hx = airborne ? 26.5 : pose === 'runA' ? 25 : 23.2;
     const hy = airborne ? 12 : pose === 'runA' ? 26 + bob : 28 + bob;
     const dx = airborne ? 0.3 : pose === 'runA' ? 0.58 : 0.6;
     const dy = airborne ? -0.94 : 0.78;
-    // 캔버스가 30px 이라 손 위치별로 길이를 줄여 칼끝이 잘리지 않게 한다
-    const len = pose === 'runA' ? 8 : 10;
-    ctx.strokeStyle = OUTLINE;
-    ctx.lineWidth = 3.6;
+    const cap = pose === 'runA' ? 8 : 10;
     ctx.lineCap = 'butt';
-    ctx.beginPath();
-    ctx.moveTo(hx - dx * 2, hy - dy * 2);
-    ctx.lineTo(hx + dx * len, hy + dy * len);
-    ctx.stroke();
-    ctx.strokeStyle = '#c4ccd2';
-    ctx.lineWidth = 2.2;
-    ctx.beginPath();
-    ctx.moveTo(hx + dx * 1.5, hy + dy * 1.5);
-    ctx.lineTo(hx + dx * (len - 0.5), hy + dy * (len - 0.5));
-    ctx.stroke();
-    // 코등이 — 놋쇠 한 점이 "장비"임을 말한다
-    ctx.strokeStyle = BRASS;
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.moveTo(hx + dy * 2.4, hy - dx * 2.4);
-    ctx.lineTo(hx - dy * 2.4, hy + dx * 2.4);
-    ctx.stroke();
+
+    const line = (
+      x0: number,
+      y0: number,
+      x1: number,
+      y1: number,
+      color: string,
+      width: number,
+    ): void => {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+      ctx.stroke();
+    };
+    /** 손에서 (dx,dy) 방향으로 뻗는 외곽+심 이중선 */
+    const blade = (len: number, coreColor: string, coreW: number, outW: number): void => {
+      line(hx - dx * 2, hy - dy * 2, hx + dx * len, hy + dy * len, OUTLINE, outW);
+      line(
+        hx + dx * 1.5,
+        hy + dy * 1.5,
+        hx + dx * (len - 0.5),
+        hy + dy * (len - 0.5),
+        coreColor,
+        coreW,
+      );
+    };
+    const guard = (): void =>
+      line(hx + dy * 2.4, hy - dx * 2.4, hx - dy * 2.4, hy + dx * 2.4, BRASS, 1.6);
+
+    switch (look.weapon) {
+      case 'greatsword':
+        blade(Math.min(cap + 3, 12), '#c4ccd2', 3.2, 4.8);
+        guard();
+        break;
+      case 'dagger':
+        blade(6, '#c4ccd2', 2, 3.2);
+        guard();
+        break;
+      case 'spear': {
+        // 장봉은 손에서 위아래로 길게 — 세로로 세워 든다
+        line(hx, hy + 8, hx + 2, hy - 14, LEATHER, 2.6);
+        line(hx + 1.6, hy - 13, hx + 2.4, hy - 17, '#c4ccd2', 2.4);
+        break;
+      }
+      case 'axe': {
+        blade(7, LEATHER, 2.4, 3.6); // 자루
+        const ax = hx + dx * 6;
+        const ay = hy + dy * 6;
+        ctx.fillStyle = '#aab2b8';
+        ctx.beginPath();
+        ctx.moveTo(ax, ay - 3.4);
+        ctx.lineTo(ax + 4.2, ay - 1.8);
+        ctx.lineTo(ax + 4.2, ay + 1.8);
+        ctx.lineTo(ax, ay + 3.4);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = OUTLINE;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        break;
+      }
+      case 'bow': {
+        // 활 — 손 앞의 곡선 + 시위
+        ctx.strokeStyle = '#8a6f4a';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(hx + 1, hy, 7.5, -Math.PI * 0.42, Math.PI * 0.42);
+        ctx.stroke();
+        line(hx + 3.6, hy - 7, hx + 3.6, hy + 7, '#d8dee4', 0.9);
+        break;
+      }
+      case 'gun': {
+        // 권총 — 짧은 총열 + 그립
+        line(hx - 1, hy, hx + 6.5, hy - 1, '#3d4348', 3);
+        line(hx - 0.5, hy + 0.5, hx - 2, hy + 3.5, LEATHER, 2.6);
+        break;
+      }
+      case 'staff': {
+        // 지팡이 — 세로 장대 + 머리의 보석
+        line(hx, hy + 8, hx + 1.5, hy - 13, '#5d4433', 2.4);
+        ctx.fillStyle = '#c9aaff';
+        ctx.beginPath();
+        ctx.arc(hx + 1.8, hy - 14.5, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = OUTLINE;
+        ctx.lineWidth = 0.8;
+        ctx.stroke();
+        break;
+      }
+      default:
+        blade(cap, '#c4ccd2', 2.2, 3.6); // sword
+        guard();
+    }
     ctx.lineCap = 'round';
   }
 
@@ -904,19 +1066,55 @@ function drawPlayer(ctx: Ctx, w: number, h: number, pose: Pose): void {
   // 머리
   roundRectPath(ctx, 10, top, 13, 13, 4);
   fillOutline(ctx, SKIN, 1.6);
-  // 앞머리는 뒤통수(왼쪽)에서 정수리를 덮고 오른쪽으로 짧게 떨어진다
-  ctx.beginPath();
-  ctx.moveTo(9.5, top + 6);
-  ctx.quadraticCurveTo(9, top - 2, 17, top - 1);
-  ctx.quadraticCurveTo(23.5, top, 23.5, top + 5.5);
-  ctx.lineTo(20, top + 4);
-  ctx.quadraticCurveTo(15, top + 2.5, 12, top + 7);
-  ctx.closePath();
-  ctx.fillStyle = HAIR;
-  ctx.fill();
-  ctx.strokeStyle = OUTLINE;
-  ctx.lineWidth = 1;
-  ctx.stroke();
+
+  if (look.helm !== null) {
+    // 투구 — 머리 위 금속 캡. 앞머리는 안 보인다
+    ctx.beginPath();
+    ctx.moveTo(9.5, top + 6.5);
+    ctx.quadraticCurveTo(9.5, top - 2.5, 16.5, top - 2.5);
+    ctx.quadraticCurveTo(23.5, top - 2.5, 23.5, top + 6.5);
+    ctx.lineTo(21.5, top + 6.5);
+    ctx.quadraticCurveTo(21, top + 1, 16.5, top + 1);
+    ctx.quadraticCurveTo(12, top + 1, 11.5, top + 6.5);
+    ctx.closePath();
+    ctx.fillStyle = ARMOR;
+    ctx.fill();
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    // 이마의 등급 트림
+    ctx.strokeStyle = TIER_TRIM[look.helm];
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(10.5, top + 5.5);
+    ctx.quadraticCurveTo(16.5, top + 3.5, 22.5, top + 5.5);
+    ctx.stroke();
+  } else {
+    // 앞머리는 뒤통수(왼쪽)에서 정수리를 덮고 오른쪽으로 짧게 떨어진다.
+    // 아바타 hair 는 색과 볼륨을 바꾼다 (잿빛 갈기)
+    const hairColor = look.avatar.hair === 'ava_ashen_mane' ? '#b9b3a8' : HAIR;
+    ctx.beginPath();
+    ctx.moveTo(9.5, top + 6);
+    ctx.quadraticCurveTo(9, top - 2, 17, top - 1);
+    ctx.quadraticCurveTo(23.5, top, 23.5, top + 5.5);
+    ctx.lineTo(20, top + 4);
+    ctx.quadraticCurveTo(15, top + 2.5, 12, top + 7);
+    ctx.closePath();
+    ctx.fillStyle = hairColor;
+    ctx.fill();
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    if (look.avatar.hair !== null) {
+      // 갈기 — 뒤로 흐르는 결 두 가닥
+      ctx.strokeStyle = hairColor;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(10, top + 3);
+      ctx.quadraticCurveTo(6.5, top + 6, 7.5, top + 11);
+      ctx.stroke();
+    }
+  }
 
   dot(ctx, 19.5, top + 7.5, 1.3, OUTLINE);
   ctx.fillStyle = 'rgba(255,243,220,0.5)';
@@ -938,8 +1136,27 @@ const PLAYER_POSE: Record<string, Pose> = {
  *   호출 순서는 makeRect 이후여야 한다.
  */
 export function ensurePlayerTextures(scene: Phaser.Scene): void {
+  bakePlayerLook(scene, DEFAULT_LOOK);
+}
+
+/**
+ * 페이퍼돌 재베이크 — 착장이 바뀔 때마다 같은 키로 4포즈를 다시 굽는다.
+ * 46px 캔버스 4장이라 비용은 밀리초 단위. 스프라이트는 다음 setTexture 에서 새 그림을 집는다.
+ */
+export function bakePlayerLook(scene: Phaser.Scene, look: PlayerLook): void {
   for (const key of Object.keys(PLAYER_POSE)) {
-    const pose = PLAYER_POSE[key];
-    paint(scene, key, PLAYER_W, PLAYER_H, (ctx, w, h) => drawPlayer(ctx, w, h, pose), true);
+    const pose = PLAYER_POSE[key] as Pose;
+    paint(scene, key, PLAYER_W, PLAYER_H, (ctx, w, h) => drawPlayer(ctx, w, h, pose, look), true);
   }
+}
+
+/** 인벤토리의 아바타 미리보기 — Phaser 없이 HTML 캔버스에 같은 그림을 그린다 */
+export function renderLookPreview(canvas: HTMLCanvasElement, look: PlayerLook, scale = 4): void {
+  canvas.width = PLAYER_W * scale;
+  canvas.height = PLAYER_H * scale;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  ctx.imageSmoothingEnabled = false;
+  ctx.scale(scale, scale);
+  drawPlayer(ctx, PLAYER_W, PLAYER_H, 'idle', look);
 }

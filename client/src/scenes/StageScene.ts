@@ -58,7 +58,8 @@ import {
 import { reportRunComplete } from '../net/api';
 import { type PartyEvent, partyClient } from '../net/party';
 import { Effects } from '../render/Effects';
-import { onEquipmentChange, setGear } from '../state/equipment';
+import { type PlayerLook, bakePlayerLook } from '../render/MobComposer';
+import { getAvatar, onEquipmentChange, setGear } from '../state/equipment';
 import { hud } from '../ui/Hud';
 import { overlay } from '../ui/Overlay';
 import { mountChat, unmountChat } from '../ui/chat';
@@ -791,10 +792,15 @@ export class StageScene extends Phaser.Scene {
       hud.notify(`협동 시작 — 대장간은 ${this.coopPartner} 이(가) 맡는다`);
     }
 
-    // 인벤에서 착용을 바꾸면 그 즉시 전투 수치가 갈린다 (E9)
+    // 인벤에서 착용을 바꾸면 그 즉시 전투 수치가 갈린다 (E9).
+    // 아바타는 수치가 아니라 겉모습이 갈린다 — 페이퍼돌 재베이크.
     this.offEquipment = onEquipmentChange((c) => {
       if (c.kind === 'gear') this.applyGear(c.gear);
+      else this.rebakeLook();
     });
+
+    // 시작 장비(무기·이어받은 착장)를 입은 모습으로 첫 화면부터 선다
+    this.rebakeLook();
 
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       // ⚠ Phaser 는 씬 shutdown 에서 scene.events 리스너를 지우지 않는다.
@@ -1185,10 +1191,39 @@ export class StageScene extends Phaser.Scene {
       this.attack.setWeapon(wc);
     }
     this.recomputeStats();
+    this.rebakeLook();
 
     // 바뀐 게 숫자로 보여야 착용이 실제로 먹혔다는 걸 안다
     const name = next.weapon ? next.weapon.archetype.name : '맨손';
     hud.notify(`${name} — ATK ${Math.round(this.stats.atk)} · DEF ${Math.round(this.stats.def)}`);
+  }
+
+  // ── 페이퍼돌 (착장 시각화) ─────────────────────
+
+  /** E2E 가 재베이크 발생을 검증하는 카운터 */
+  lookBakes = 0;
+
+  private currentLook(): PlayerLook {
+    const av = getAvatar();
+    return {
+      weapon: this.gear.weapon ? (this.gear.weapon.archetype.weaponClass ?? 'sword') : null,
+      helm: this.gear.helm?.instance.tier ?? null,
+      chest: this.gear.chest?.instance.tier ?? null,
+      legs: this.gear.legs?.instance.tier ?? null,
+      avatar: { hair: av.hair, top: av.top, bottom: av.bottom, back: av.back },
+    };
+  }
+
+  /** 입은 것이 곧 보이는 것 — 착장이 바뀔 때마다 플레이어 텍스처를 다시 굽는다 */
+  private rebakeLook(): void {
+    bakePlayerLook(this, this.currentLook());
+    this.lookBakes += 1;
+    // 같은 키의 텍스처가 교체됐다 — 스프라이트가 새 그림을 집도록 프레임을 갱신한다
+    if (this.player) {
+      const key = this.player.texture.key;
+      this.player.setTexture('px-player');
+      this.player.setTexture(key);
+    }
   }
 
   /** 더 센 것만 자동 장착한다. 판을 끊고 고르게 만들면 온보딩이 죽는다 */
@@ -1204,6 +1239,7 @@ export class StageScene extends Phaser.Scene {
       this.attack.setWeapon(this.weaponClass);
       this.recomputeStats();
       this.storeGear();
+      this.rebakeLook();
       return true;
     }
 
@@ -1215,6 +1251,7 @@ export class StageScene extends Phaser.Scene {
       this.gear[slot] = item;
       this.recomputeStats();
       this.storeGear();
+      this.rebakeLook();
       return true;
     }
     return false;

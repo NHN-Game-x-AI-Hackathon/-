@@ -333,6 +333,57 @@ test.describe('N. 난이도 해금', () => {
   });
 });
 
+test.describe('V. 페이퍼돌 — 입은 것이 보인다', () => {
+  test('[V1] 장비를 입으면 플레이어 텍스처가 다시 구워진다', async ({ page }) => {
+    await enterGame(page, '착장');
+    const res = await page.evaluate(() => {
+      const g = (
+        window as unknown as {
+          game?: {
+            scene?: { scenes?: Array<Record<string, unknown> & { scene: { key: string } }> };
+          };
+        }
+      ).game;
+      const s = (g?.scene?.scenes ?? []).find((v) => v.scene.key === 'Stage') as {
+        lookBakes: number;
+        tryEquip(item: unknown): boolean;
+        player: { texture: { key: string } };
+      };
+      const before = s.lookBakes;
+      // 에픽 투구 — 맨머리보다 무조건 세므로 tryEquip 이 반드시 입힌다
+      const helm = {
+        archetype: {
+          id: 'arm_test_helm',
+          name: '시험 투구',
+          kind: 'armor',
+          armorSlot: 'helm',
+          baseTier: 'epic',
+          options: [],
+          visual: { bladeId: 0, hiltId: 0, paletteId: 0, motifId: 0 },
+          flavorKo: null,
+          firstMaker: null,
+          firstMadeAt: null,
+          usedAsMaterialCount: 0,
+          source: 'seed',
+        },
+        instance: {
+          uid: 'test-helm-1',
+          archetypeId: 'arm_test_helm',
+          tier: 'epic',
+          stats: { atk: 0, hp: 10, def: 40, crit: 0, critDmg: 0, atkSpd: 0, move: 0 },
+          rolledSeed: 'test',
+        },
+      };
+      const equipped = s.tryEquip(helm);
+      return { equipped, delta: s.lookBakes - before, texKey: s.player.texture.key };
+    });
+    console.log('페이퍼돌:', JSON.stringify(res));
+    expect(res.equipped, '시험 투구가 안 입혔다').toBe(true);
+    expect(res.delta, '입었는데 텍스처 재베이크가 없다 — 겉모습이 안 바뀐다').toBeGreaterThan(0);
+    expect(res.texKey, '재베이크 후 플레이어 텍스처가 유실됐다').toContain('player');
+  });
+});
+
 test.describe('E9. 착용이 전투에 반영된다 ★', () => {
   test('[E9] 인벤에서 해제하면 전투 스탯이 실제로 바뀐다', async ({ page }) => {
     test.setTimeout(75_000); // 드랍이 뜰 때까지 실제로 싸우므로 기본 30초로는 부족하다

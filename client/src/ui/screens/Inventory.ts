@@ -29,6 +29,7 @@ import {
   type Tier,
   ZERO_STATS,
 } from '@shared/types';
+import { type PlayerLook, renderLookPreview } from '../../render/MobComposer';
 import {
   AVATAR_SLOTS,
   type AvatarSlots,
@@ -377,10 +378,44 @@ function avatarGridHtml(state: State): string {
       hint: '보스를 처치하면 보스가 입던 외형이 남습니다',
     });
   }
+  // 입힌 결과를 그 자리에서 보여준다 — 미리보기 없는 옷장은 서랍일 뿐이다
+  return `<div class="inv-fig inv-fig--avatar">
+    <canvas id="inv-doll" class="inv-doll"></canvas>
+    <i class="floor"></i>
+  </div>${itemGridAvatars(state)}`;
+}
+
+function itemGridAvatars(state: State): string {
+  const list = state.profile.avatars;
   return itemGrid(
     list.map((a) => avatarCell(state, a)),
     { cols: COLS },
   );
+}
+
+// ── 페이퍼돌 미리보기 (착용·아바타 탭 공용) ─────
+
+function lookOf(state: State): PlayerLook {
+  const get = (uid: string | null) => (uid === null ? undefined : owned(state, uid));
+  const weapon = get(state.gear.weapon);
+  return {
+    weapon: weapon ? (weapon.archetype.weaponClass ?? 'sword') : null,
+    helm: get(state.gear.helm)?.instance.tier ?? null,
+    chest: get(state.gear.chest)?.instance.tier ?? null,
+    legs: get(state.gear.legs)?.instance.tier ?? null,
+    avatar: {
+      hair: state.avatar.hair,
+      top: state.avatar.top,
+      bottom: state.avatar.bottom,
+      back: state.avatar.back,
+    },
+  };
+}
+
+/** #inv-doll 이 화면에 있을 때만 그린다 — 탭마다 있는 게 아니다 */
+function paintDoll(state: State): void {
+  const cv = document.getElementById('inv-doll') as HTMLCanvasElement | null;
+  if (cv) renderLookPreview(cv, lookOf(state), 4);
 }
 
 function itemGridHtml(state: State): string {
@@ -478,13 +513,11 @@ function wornHtml(state: State): string {
   const weapon = weaponUid === null ? undefined : owned(state, weaponUid);
   const figStyle = weapon ? ` style="--tier:${TIER_COLOR[weapon.instance.tier]}"` : '';
 
+  // 추상 도형 대신 진짜 페이퍼돌 — 인게임과 같은 그리기 코드가 같은 모습을 보증한다
   const figure = `<div class="inv-fig"${figStyle} role="img"
       aria-label="${escapeHtml(`${state.viewerNick} 의 착용 외형`)}">
     <i class="glow"></i>
-    <i class="head"></i>
-    <i class="torso"></i>
-    <i class="legs"></i>
-    ${weapon ? '<i class="blade"></i>' : ''}
+    <canvas id="inv-doll" class="inv-doll"></canvas>
     <i class="floor"></i>
   </div>`;
 
@@ -647,6 +680,9 @@ details[open] > .fold__sum::before { content:'▾'; }
   background: var(--pit); border:1px solid var(--line); border-radius: var(--r-3);
   box-shadow: var(--sh-carve); overflow:hidden; }
 .inv-fig i { position:absolute; display:block; background: var(--raised-hi); border:1px solid var(--edge); }
+.inv-doll { position:relative; display:block; margin:0 auto; height:96%; width:auto;
+  image-rendering: pixelated; z-index:1; }
+.inv-fig--avatar { height: calc(var(--slot) * 2.6); margin-bottom: var(--s-3); }
 .inv-fig .head  { left:50%; top:14%; width:var(--s-5); height:var(--s-5);
   margin-left: calc(var(--s-5) / -2); border-radius: var(--r-pill); }
 .inv-fig .torso { left:50%; top:36%; width:var(--s-7); height: calc(var(--s-7) - var(--s-2));
@@ -794,6 +830,7 @@ export function openInventory(opts: InventoryOpts = {}): void {
       const cap = pick('#inv-panel .panel__head .u-num');
       if (cap) cap.textContent = `${state.items.length} / ${INVENTORY_SIZE}`;
     }
+    paintDoll(state); // 착용·아바타 탭의 페이퍼돌 — 입은 게 곧 보이는 것
   };
 
   const sendToForge = (view: ItemView): void => {
@@ -1069,4 +1106,6 @@ export function openInventory(opts: InventoryOpts = {}): void {
       if (searchBox.isConnected) searchBox.focus();
     }, 0);
   }
+
+  paintDoll(state); // 첫 렌더에도 페이퍼돌이 서 있어야 한다
 }
