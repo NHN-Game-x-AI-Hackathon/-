@@ -6,6 +6,7 @@ import { authRoutes } from './routes/auth';
 import { forgeRoutes } from './routes/forge';
 import { partyRoutes } from './routes/party';
 import { runRoutes } from './routes/run';
+import { shopRoutes } from './routes/shop';
 
 /**
  * API 서버. 소유: P2 (개발문서/02 §3)
@@ -29,6 +30,7 @@ await app.register(authRoutes);
 await app.register(forgeRoutes);
 await app.register(runRoutes);
 await app.register(partyRoutes);
+await app.register(shopRoutes);
 
 /** TODO(P2): GET /api/droppool · /api/archetype/:id */
 

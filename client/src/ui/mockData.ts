@@ -704,6 +704,8 @@ export const MOCK_PROFILE: PlayerProfile = {
   episodesCleared: 4,
   bestClearMs: 17 * 60 * 1000 + 42 * 1000,
   avatars: MOCK_AVATARS,
+  gems: 1200,
+  scrolls: { mutate1: 2, mutate2: 0, protect: 1 },
   codex: MOCK_ARCHETYPES.filter((a) => a.source !== 'runtime' || a.firstMaker === MOCK_NICK).map(
     (a) => a.id,
   ),

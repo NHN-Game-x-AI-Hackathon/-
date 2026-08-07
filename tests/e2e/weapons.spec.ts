@@ -173,3 +173,49 @@ test('[W2] 랭킹 화면이 열리고 내용이 그려진다', async ({ page }) 
   await page.locator('#lb-back').click();
   await page.locator('#lb-enter').waitFor({ state: 'visible', timeout: 5000 });
 });
+
+test('[S1] 상점 — 보석으로 주문서를 사고 서버 잔액이 실제로 줄어든다', async ({ page }) => {
+  await login(page, '상점검증');
+  await page.locator('#lb-enter').waitFor({ state: 'visible', timeout: 15_000 });
+
+  // 보석을 벌어 온다 — 클리어 기록 API 가 유일한 수입원이다
+  const before = await page.evaluate(async () => {
+    const token = localStorage.getItem('sinsakkyo.token');
+    // 이지 1회는 180 — 보호 주문서(250)에 모자라다. 두 번 깬다
+    for (let i = 0; i < 2; i++) {
+      await fetch('/api/run/complete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ difficulty: 'easy', elapsedMs: 5 * 60 * 1000 }),
+      });
+    }
+    const me = await (
+      await fetch('/api/me', { headers: { Authorization: `Bearer ${token}` } })
+    ).json();
+    return me.profile as { gems: number; scrolls: Record<string, number> };
+  });
+  console.log('구매 전:', JSON.stringify(before));
+  expect(before.gems, '클리어했는데 보석이 안 들어왔다').toBeGreaterThan(0);
+
+  // 상점 열기 → 보호 주문서 구매
+  await page.reload();
+  await page.locator('#lb-enter').waitFor({ state: 'visible', timeout: 20_000 });
+  await page.waitForTimeout(1200); // me() 반영
+  await page.evaluate(() => document.querySelector<HTMLElement>('[data-act="shop"]')?.click());
+  await page.waitForSelector('[data-act="buy"][data-key="protect"]', { timeout: 5000 });
+  await page.evaluate(() =>
+    document.querySelector<HTMLElement>('[data-act="buy"][data-key="protect"]')?.click(),
+  );
+  await page.waitForTimeout(1500);
+
+  const after = await page.evaluate(async () => {
+    const token = localStorage.getItem('sinsakkyo.token');
+    const me = await (
+      await fetch('/api/me', { headers: { Authorization: `Bearer ${token}` } })
+    ).json();
+    return me.profile as { gems: number; scrolls: Record<string, number> };
+  });
+  console.log('구매 후:', JSON.stringify(after));
+  expect(after.scrolls.protect, '샀는데 주문서가 안 늘었다').toBe(before.scrolls.protect + 1);
+  expect(after.gems, '샀는데 보석이 안 줄었다').toBe(before.gems - 250);
+});

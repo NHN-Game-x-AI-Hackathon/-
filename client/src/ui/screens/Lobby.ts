@@ -28,7 +28,7 @@ import {
 } from '@shared/constants';
 import type { Difficulty, PlayerProfile, RankingRow } from '@shared/types';
 import { renderLookPreview } from '../../render/MobComposer';
-import { getAvatar } from '../../state/equipment';
+import { AVATAR_SLOTS, equipAvatar, getAvatar, unequipAvatar } from '../../state/equipment';
 import { auth } from '../../state/storage';
 import { escapeHtml, overlay } from '../Overlay';
 import { button, hintLine, panel, tierBadge, toast } from '../components';
@@ -61,6 +61,8 @@ export interface LobbyHandlers {
   /** 협동 — 역할을 골라 매칭 큐에 선다 */
   onCoopQueue?: (role: CoopRole, sel: LobbySelection) => void;
   onCoopCancel?: () => void;
+  /** 상점 구매 — 서버가 값과 잔액을 판정한다 */
+  onBuy?: (itemId: string) => void;
 }
 
 export type CoopRole = 'hero' | 'smith';
@@ -140,7 +142,7 @@ const DIFFICULTY_UNLOCK_KO: Record<Difficulty, string> = {
   hard: `노말 ${Math.round(HARD_UNLOCK_MS / 60000)}분 내 클리어`,
 };
 
-type Step = 'episode' | 'ranking' | 'account' | 'coop' | 'matching';
+type Step = 'episode' | 'ranking' | 'account' | 'coop' | 'matching' | 'shop';
 
 // ── 헬퍼 ──────────────────────────────────────
 
@@ -181,7 +183,7 @@ function topBarHtml(data: LobbyData): string {
       ${escapeHtml(data.nick)} <span class="lb-bar__caret" aria-hidden="true">▸</span>
     </span>
     <span class="lb2-top__right">
-      <span class="lb2-stat" title="보석 — 준비 중">✦ <b>0</b></span>
+      <span class="lb2-stat" title="보석 — 클리어와 최초 발견으로 번다">✦ <b>${p.gems}</b></span>
       <span class="lb2-stat" title="기억 — 발견 마일스톤 보너스">기억 <b>${milestonePct(p.milestonePoints)}</b></span>
       <span class="lb2-burger" data-act="menu" role="button" tabindex="0" aria-label="메뉴">☰</span>
     </span>
@@ -192,6 +194,29 @@ function topBarHtml(data: LobbyData): string {
  * 좌측 — 두 영혼의 페이퍼돌. 일러스트가 아니라 **인게임과 같은 그리기 코드**라
  * 아바타를 입히면 여기서도, 인게임에서도 똑같이 입는다 (메이플식 착장).
  */
+/** 아바타 목록 — 캐릭터 아래. 누르면 그 자리에서 입고 벗는다 (260807) */
+function avatarStripHtml(rt: LobbyRuntime): string {
+  const list = rt.data.profile.avatars;
+  if (list.length === 0) {
+    return `<div class="lb2-ava lb2-ava--empty">아바타는 보스를 처치하면 남습니다</div>`;
+  }
+  const av = getAvatar();
+  const on = (id: string): boolean => AVATAR_SLOTS.some((s) => av[s] === id);
+  const cells = list
+    .map(
+      (a) => `<div class="lb2-ava__cell${on(a.archetypeId) ? ' is-on' : ''}"
+        data-act="avatar" data-key="${escapeHtml(a.archetypeId)}"
+        role="button" tabindex="0" title="${escapeHtml(a.name)}">
+        <span>${escapeHtml(a.name.slice(0, 2))}</span>
+      </div>`,
+    )
+    .join('');
+  return `<div class="lb2-ava">
+    <div class="lb2-ava__label">아바타 — 누르면 입고 벗습니다</div>
+    <div class="lb2-ava__row">${cells}</div>
+  </div>`;
+}
+
 function charsHtml(): string {
   return `<div class="lb2-chars">
     <figure class="lb2-char">
@@ -278,7 +303,10 @@ function episodeListHtml(rt: LobbyRuntime): string {
 function hubHtml(rt: LobbyRuntime): string {
   return `${topBarHtml(rt.data)}
     <div class="lb2-main">
-      ${charsHtml()}
+      <div class="lb2-left">
+        ${charsHtml()}
+        ${avatarStripHtml(rt)}
+      </div>
       ${episodeListHtml(rt)}
     </div>`;
 }
@@ -345,6 +373,37 @@ function rankingBody(rt: LobbyRuntime): string {
     .join('');
   return `<div class="lb-rank">${rows}</div>
     ${hintLine('아무도 만든 적 없는 조합을 처음 벼려내면 그 장비에 이름이 새겨집니다.', 'plain')}`;
+}
+
+/** 상점 (260807) — 보석으로 주문서를 산다. 값은 서버가 정한다 */
+function shopBody(rt: LobbyRuntime): string {
+  const p = rt.data.profile;
+  const row = (
+    id: string,
+    nameKo: string,
+    descKo: string,
+    price: number,
+    have: number | null,
+    disabledKo?: string,
+  ): string => `<div class="lb-rank-row">
+    <span class="lb-rank-nick">${escapeHtml(nameKo)}
+      <span class="u-fs-2 u-ink-3">— ${escapeHtml(descKo)}</span></span>
+    ${have !== null ? `<span class="u-fs-2 u-ink-3">보유 ${have}</span>` : ''}
+    <span class="lb-rank-score">✦ ${price}</span>
+    ${
+      disabledKo
+        ? `<span class="u-fs-2 u-ink-3">${escapeHtml(disabledKo)}</span>`
+        : button('구매', { small: true, disabled: p.gems < price, data: { act: 'buy', key: id } })
+    }
+  </div>`;
+
+  return `<div class="lb-rank">
+    ${row('mutate1', '변이 주문서 I', '성공 확률을 올린다', 300, p.scrolls.mutate1)}
+    ${row('mutate2', '변이 주문서 II', '더 크게 올린다', 800, p.scrolls.mutate2)}
+    ${row('protect', '보호 주문서', '실패해도 재료를 지킨다', 250, p.scrolls.protect)}
+    ${row('energy', '에너지', '판을 여는 힘', 120, null, ENERGY_UNLIMITED ? '무제한 개방 중' : undefined)}
+  </div>
+  ${hintLine(`보유 ✦ ${p.gems} · 클리어로 법니다 (이지 180 · 노말 350 · 하드 600)`, 'plain')}`;
 }
 
 function rankingFoot(): string {
@@ -429,6 +488,7 @@ function bottomBar(data: LobbyData): string {
     <span class="lb-bar__acts">
       ${icon('forge', '⚒', '대장간')}
       ${icon('codex', '▤', '도감')}
+      ${icon('shop', '✦', '상점')}
       ${icon('ranking', '▲', '랭킹')}
     </span>
   </div>`;
@@ -520,7 +580,8 @@ const STYLE = `<style>
   flex: 1 1 auto; min-height: 0;
   display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
   gap: var(--s-5); padding: var(--s-5);
-  align-items: start; /* 캐릭터와 에피소드 목록의 윗선을 맞춘다 — 한쪽만 붕 뜨지 않게 */
+  /* 위아래 중앙 — 아래쪽이 텅 비어 '덜 만든 화면'으로 읽히지 않게 (260807) */
+  align-items: center; align-content: center;
 }
 .lb2-chars {
   display: flex; gap: var(--s-4); align-items: flex-start; justify-content: center;
@@ -562,6 +623,19 @@ const STYLE = `<style>
   font-size: var(--fs-2); color: #d9b878;
   letter-spacing: 0.35em; text-indent: 0.35em;
 }
+.lb2-left { display: flex; flex-direction: column; gap: var(--s-3); min-width: 0; }
+.lb2-ava { padding: var(--s-3); border-radius: var(--r-3); background: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--line); }
+.lb2-ava--empty { font-size: var(--fs-2); color: var(--ink-3); text-align: center; }
+.lb2-ava__label { font-size: var(--fs-1); letter-spacing: var(--ls-label);
+  color: var(--ink-3); margin-bottom: var(--s-2); }
+.lb2-ava__row { display: flex; gap: var(--s-2); flex-wrap: wrap; }
+.lb2-ava__cell { width: 46px; height: 46px; display: grid; place-items: center;
+  border-radius: var(--r-2); cursor: pointer; font-size: var(--fs-2); color: var(--ink-2);
+  background: var(--pit); box-shadow: inset 0 0 0 1px var(--line);
+  transition: transform .12s var(--e-out), box-shadow .12s var(--e-out); }
+.lb2-ava__cell:hover { transform: translateY(-2px); color: var(--ink); }
+.lb2-ava__cell.is-on { box-shadow: inset 0 0 0 1px var(--brass); color: var(--brass-hi); }
 .lb2-eps { display: flex; flex-direction: column; gap: var(--s-2); overflow-y: auto; min-height: 0; }
 .lb2-ep {
   position: relative;
@@ -743,22 +817,27 @@ function render(): void {
           subtitle: '처음 벼려낸 사람의 이름이 남는다 · 기억을 가장 많이 되찾은 자들',
           footerHtml: rankingFoot(),
         })
-      : step === 'account'
-        ? panel('계정', accountBody(runtime), {
-            subtitle: '복귀 코드 · 로그아웃',
-            footerHtml: accountFoot(),
+      : step === 'shop'
+        ? panel('상점', shopBody(runtime), {
+            subtitle: '보석으로 주문서를 산다',
+            footerHtml: `${button('뒤로', { id: 'lb-back', data: { act: 'back' } })}`,
           })
-        : step === 'coop'
-          ? panel('협동 플레이', coopBody(), {
-              subtitle: `에피소드 ${sel.episodeId} · ${DIFFICULTY_LABEL_KO[sel.difficulty]}`,
-              footerHtml: `${button('뒤로', { id: 'lb-back', data: { act: 'back' } })}`,
+        : step === 'account'
+          ? panel('계정', accountBody(runtime), {
+              subtitle: '복귀 코드 · 로그아웃',
+              footerHtml: accountFoot(),
             })
-          : step === 'matching'
-            ? panel('매칭 중', matchingBody(runtime), {
-                subtitle: '두 영혼이 만나는 중',
-                footerHtml: `${button('취소', { id: 'lb-back', data: { act: 'coop-cancel' } })}`,
+          : step === 'coop'
+            ? panel('협동 플레이', coopBody(), {
+                subtitle: `에피소드 ${sel.episodeId} · ${DIFFICULTY_LABEL_KO[sel.difficulty]}`,
+                footerHtml: `${button('뒤로', { id: 'lb-back', data: { act: 'back' } })}`,
               })
-            : ''; // episode = 허브 레이아웃 (패널이 아니다)
+            : step === 'matching'
+              ? panel('매칭 중', matchingBody(runtime), {
+                  subtitle: '두 영혼이 만나는 중',
+                  footerHtml: `${button('취소', { id: 'lb-back', data: { act: 'coop-cancel' } })}`,
+                })
+              : ''; // episode = 허브 레이아웃 (패널이 아니다)
 
   const html =
     step === 'episode'
@@ -825,6 +904,31 @@ function dispatch(target: HTMLElement): void {
     case 'menu':
       lobbyToast('메뉴는 준비 중입니다.');
       return;
+    case 'avatar': {
+      const id = target.dataset.key;
+      if (!id) return;
+      const item = runtime.data.profile.avatars.find((a) => a.archetypeId === id);
+      if (!item) return;
+      const av = getAvatar();
+      if (av[item.slot] === id) unequipAvatar(item.slot);
+      else equipAvatar(item.slot, id);
+      render(); // 페이퍼돌이 그 자리에서 갈아입는다
+      return;
+    }
+    case 'shop':
+      runtime.step = 'shop';
+      render();
+      return;
+    case 'buy': {
+      const id = target.dataset.key;
+      if (!id) return;
+      if (!runtime.handlers.onBuy) {
+        lobbyToast('상점은 준비 중입니다.');
+        return;
+      }
+      runtime.handlers.onBuy(id);
+      return;
+    }
     case 'coop-open':
       runtime.step = 'coop';
       render();

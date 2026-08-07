@@ -20,6 +20,7 @@ import {
   type CoopRole,
   type LobbySelection,
   closeLobby,
+  lobbyToast,
   openLobby,
   openRankingView,
   setMatchingStatus,
@@ -69,7 +70,20 @@ export class LobbyScene extends Phaser.Scene {
       onLogout: () => this.logout(),
       onCoopQueue: (role, sel) => this.coopQueue(role, sel),
       onCoopCancel: () => this.coopCancel(),
+      onBuy: (item) => this.buy(item),
     });
+  }
+
+  /** 상점 구매 — 성공하면 서버가 준 프로필로 화면을 갈아끼운다 */
+  private buy(item: string): void {
+    api
+      .buy(item)
+      .then((res) => {
+        this.profile = res.profile;
+        updateLobby(this.viewData(res.profile));
+        lobbyToast('구매했습니다.');
+      })
+      .catch(() => lobbyToast('보석이 모자라거나 구매에 실패했습니다.'));
   }
 
   // ── 협동 (기획 §7) ────────────────────────────

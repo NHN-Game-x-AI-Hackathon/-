@@ -114,6 +114,8 @@ interface State {
   kind: ItemKind | 'all';
   sort: SortKey;
   selected: string | null;
+  /** 마우스가 올라간 칸. 상세는 이걸 우선한다 (260807) */
+  hover: string | null;
   /**
    * 착용 탭에서 슬롯 하나를 눌러 그 칸만 보고 있는 상태.
    * "이 칸에 뭘 낄 수 있지?" 가 플레이어가 실제로 하는 질문인데,
@@ -595,9 +597,46 @@ function avatarDetailHtml(state: State, archetypeId: string): string {
   </div>`;
 }
 
+/**
+ * 아무것도 고르지 않았을 때의 하단 — 지금 낀 것의 **주요 능력치**와 해제 버튼만.
+ * 큰 상세 카드를 상시로 띄우면 도크가 세로로 터지고 스크롤이 생긴다.
+ */
+function wornSummaryHtml(state: State): string {
+  const rows = GEAR_SLOTS.map((slot) => {
+    const uid = state.gear[slot];
+    const v = uid === null ? null : (owned(state, uid) ?? null);
+    const name = v ? v.archetype.name : '—';
+    return `<div class="u-row-between inv-sum__row">
+      <span class="u-fs-2 u-ink-3">${GEAR_SLOT_KO[slot]}</span>
+      <span class="u-fs-3 ${v ? 'u-ink' : 'u-ink-3'}">${escapeHtml(name)}</span>
+      ${
+        v
+          ? button('해제', { small: true, data: { act: 'unequip', slot } })
+          : '<span class="u-fs-2 u-ink-3">비어 있음</span>'
+      }
+    </div>`;
+  }).join('');
+
+  const t = equippedStats(state);
+  const main = [
+    ['ATK', Math.round(t.atk)],
+    ['DEF', Math.round(t.def)],
+    ['HP', Math.round(t.hp)],
+  ]
+    .map(([k, val]) => `<span class="inv-sum__stat"><b>${k}</b> <i>${val}</i></span>`)
+    .join('');
+
+  return `<div class="inv-sum">
+    <div class="inv-sum__stats">${main}</div>
+    ${rows}
+    <p class="u-fs-2 u-ink-3" style="margin:var(--s-2) 0 0">칸에 마우스를 올리면 상세가 보입니다</p>
+  </div>`;
+}
+
 function detailHtml(state: State): string {
-  const uid = state.selected;
-  if (uid === null) return renderItemDetail(null);
+  // 상세는 **올려놓았을 때만** 크게 뜬다. 아무 데도 없으면 착용 요약만 남긴다 (260807)
+  const uid = state.hover ?? state.selected;
+  if (uid === null) return wornSummaryHtml(state);
   if (uid.startsWith(AVATAR_PREFIX))
     return avatarDetailHtml(state, uid.slice(AVATAR_PREFIX.length));
 
@@ -680,6 +719,14 @@ details[open] > .fold__sum::before { content:'▾'; }
   background: var(--pit); border:1px solid var(--line); border-radius: var(--r-3);
   box-shadow: var(--sh-carve); overflow:hidden; }
 .inv-fig i { position:absolute; display:block; background: var(--raised-hi); border:1px solid var(--edge); }
+.inv-sum { display:flex; flex-direction:column; gap:6px; padding: var(--s-3);
+  background: var(--raised); border-radius: var(--r-3); box-shadow: inset 0 0 0 1px var(--line); }
+.inv-sum__stats { display:flex; gap: var(--s-4); padding-bottom: var(--s-2);
+  border-bottom:1px solid var(--line); }
+.inv-sum__stat b { font-size: var(--fs-1); letter-spacing: var(--ls-label); color: var(--ink-3); }
+.inv-sum__stat i { font-style:normal; font-family: var(--font-num); font-size: var(--fs-4);
+  font-weight:700; color: var(--ink); margin-left:5px; }
+.inv-sum__row { align-items:center; gap: var(--s-2); }
 .inv-doll { position:relative; display:block; margin:0 auto; height:96%; width:auto;
   image-rendering: pixelated; z-index:1; }
 .inv-fig--avatar { height: calc(var(--slot) * 2.6); margin-bottom: var(--s-3); }
@@ -786,6 +833,7 @@ export function openInventory(opts: InventoryOpts = {}): void {
     kind: 'all',
     sort: 'tier',
     selected: null,
+    hover: null,
     slotFocus: null,
   };
   state.selected = defaultSelection(state);
@@ -933,6 +981,21 @@ export function openInventory(opts: InventoryOpts = {}): void {
       refresh({ view: true, head: true });
     }
   }
+
+  // ── 호버 상세 (260807) — 올려놓은 칸만 크게 보여준다 ──
+  const setHover = (uid: string | null): void => {
+    if (state.hover === uid) return;
+    state.hover = uid;
+    const detail = pick('#inv-detail');
+    if (detail) detail.innerHTML = detailHtml(state);
+  };
+  node.addEventListener('mouseover', (ev) => {
+    const t = ev.target;
+    if (!(t instanceof Element)) return;
+    const cell = t.closest<HTMLElement>('.cell[data-uid]');
+    setHover(cell?.dataset.uid ?? null);
+  });
+  node.addEventListener('mouseleave', () => setHover(null), true);
 
   // ── 클릭 ──
   node.addEventListener(

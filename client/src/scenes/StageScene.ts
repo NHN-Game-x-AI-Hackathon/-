@@ -28,6 +28,7 @@ import {
   HIT_IFRAME_MS,
   MOVE_SPEED_PX,
   PLAYER_BASE,
+  SCROLL_DROP_RATE,
   SESSION_CAP_MS,
   STARTER_WEAPON_ATK,
   STARTER_WEAPON_ID,
@@ -1617,6 +1618,10 @@ export class StageScene extends Phaser.Scene {
       if (mat) this.spawnDrop(e.x, e.y, mat);
     }
 
+    // 주문서 — 극악 확률 (260807). 보스는 확정에 가깝게 준다
+    const scrollChance = e.tier === 'boss' ? 0.5 : e.tier === 'elite' ? 0.02 : SCROLL_DROP_RATE;
+    if (Math.random() < scrollChance) this.dropScroll(e.x, e.y);
+
     const count = table === 'boss' ? BOSS_DROP_COUNT : 1;
     for (let i = 0; i < count; i++) {
       if (Math.random() > DROP_RATE[table]) continue;
@@ -1628,6 +1633,21 @@ export class StageScene extends Phaser.Scene {
       const gear = this.pickItem(tier, false);
       if (gear) this.spawnDrop(e.x + (i - 0.5) * 26, e.y, gear);
     }
+  }
+
+  /** 이번 판에서 주운 주문서 — 대장간이 그대로 쓴다 */
+  private scrollsFound: Record<string, number> = { mutate1: 0, mutate2: 0, protect: 0 };
+
+  private dropScroll(x: number, y: number): void {
+    const roll = Math.random();
+    const id = roll < 0.55 ? 'protect' : roll < 0.9 ? 'mutate1' : 'mutate2';
+    const nameKo =
+      id === 'protect' ? '보호 주문서' : id === 'mutate1' ? '변이 주문서 I' : '변이 주문서 II';
+    this.scrollsFound[id] = (this.scrollsFound[id] ?? 0) + 1;
+    // 눈에 띄어야 한다 — 이건 오늘의 사건이다
+    this.fx.dropPop(x, y, '#e0c060');
+    this.fx.screenShake(5, 200);
+    hud.notify(`✦ ${nameKo} 를 주웠다!`);
   }
 
   private spawnDrop(x: number, y: number, item: ItemView): void {

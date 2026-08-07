@@ -177,6 +177,10 @@ export interface PlayerProfile {
   avatars: AvatarItem[];
   /** 발견한 archetypeId 목록 */
   codex: string[];
+  /** 상점 재화 (260807) */
+  gems: number;
+  /** 보유 주문서 — 대장간에서 소모, 상점/드랍으로 얻는다 */
+  scrolls: Record<'mutate1' | 'mutate2' | 'protect', number>;
 }
 
 // ── 대장간 요청/응답 (개발문서/04 API명세와 동일) ──

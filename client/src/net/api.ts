@@ -96,6 +96,13 @@ export const api = {
       body: JSON.stringify(req),
     }),
 
+  /** 상점 구매 — 값·잔액 판정은 전부 서버다 */
+  buy: (item: string, count = 1) =>
+    request<{ ok: boolean; profile: import('@shared/types').PlayerProfile }>('/api/shop/buy', {
+      method: 'POST',
+      body: JSON.stringify({ item, count }),
+    }),
+
   /** 최초 발견 랭킹 (결정 2). 지금은 first_discovery 하나뿐이다 */
   ranking: (kind = 'first_discovery') =>
     request<RankingResponse>(`/api/ranking/${encodeURIComponent(kind)}`),

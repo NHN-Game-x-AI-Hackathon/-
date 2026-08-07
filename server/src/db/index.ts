@@ -24,6 +24,10 @@ CREATE TABLE IF NOT EXISTS players (
   episodes_cleared INTEGER NOT NULL DEFAULT 0,
   best_clear_ms    INTEGER,
   forge_count      INTEGER NOT NULL DEFAULT 0,
+  gems             INTEGER NOT NULL DEFAULT 0,
+  scroll_mutate1   INTEGER NOT NULL DEFAULT 0,
+  scroll_mutate2   INTEGER NOT NULL DEFAULT 0,
+  scroll_protect   INTEGER NOT NULL DEFAULT 0,
   created_at       TEXT NOT NULL DEFAULT (datetime('now')),
   last_seen_at     TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -99,7 +103,29 @@ export function getDb(): DatabaseSync {
 
   instance = new DatabaseSync(path);
   instance.exec(SCHEMA);
+  migrate(instance);
   return instance;
+}
+
+/**
+ * 이미 만들어진 DB 에 새 컬럼을 얹는다.
+ * CREATE TABLE IF NOT EXISTS 는 **기존 테이블을 고치지 않는다** — 스키마에 컬럼을
+ * 추가해도 운영 DB 는 그대로라 'no such column' 으로 라우트가 통째로 500 이 된다.
+ * 실제로 상점(gems)을 넣고 클리어 기록이 전부 터졌다. 여기서 한 번에 메운다.
+ */
+function migrate(db: DatabaseSync): void {
+  const cols = new Set(
+    (db.prepare('PRAGMA table_info(players)').all() as Array<{ name: string }>).map((c) => c.name),
+  );
+  const wanted: Array<[string, string]> = [
+    ['gems', 'INTEGER NOT NULL DEFAULT 0'],
+    ['scroll_mutate1', 'INTEGER NOT NULL DEFAULT 0'],
+    ['scroll_mutate2', 'INTEGER NOT NULL DEFAULT 0'],
+    ['scroll_protect', 'INTEGER NOT NULL DEFAULT 0'],
+  ];
+  for (const [name, decl] of wanted) {
+    if (!cols.has(name)) db.exec(`ALTER TABLE players ADD COLUMN ${name} ${decl}`);
+  }
 }
 
 export function closeDb(): void {

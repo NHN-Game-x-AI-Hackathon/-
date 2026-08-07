@@ -287,6 +287,12 @@ export const DESTROY_TIER_MOD: Record<Tier, number> = {
   legendary: 0.09,
 };
 
+/**
+ * 인게임 주문서 드랍 (260807) — **극악**이다. 상점이 주 수급이고,
+ * 이건 "오늘 운이 좋았다"를 만드는 장치다. 몹 1마리당 확률.
+ */
+export const SCROLL_DROP_RATE = 0.004;
+
 export const SCROLL_COST: Record<string, number> = {
   mutate1: 300,
   mutate2: 800,

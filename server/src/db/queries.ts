@@ -17,6 +17,10 @@ export interface PlayerRow {
   episodes_cleared: number;
   best_clear_ms: number | null;
   forge_count: number;
+  gems: number;
+  scroll_mutate1: number;
+  scroll_mutate2: number;
+  scroll_protect: number;
   created_at: string;
   last_seen_at: string;
 }
@@ -34,6 +38,12 @@ export function rowToProfile(r: PlayerRow, codex: string[]): PlayerProfile {
     bestClearMs: r.best_clear_ms,
     avatars: [], // TODO(P3): 아바타 보유 테이블 연동
     codex,
+    gems: r.gems ?? 0,
+    scrolls: {
+      mutate1: r.scroll_mutate1 ?? 0,
+      mutate2: r.scroll_mutate2 ?? 0,
+      protect: r.scroll_protect ?? 0,
+    },
   };
 }
 
@@ -68,7 +78,11 @@ export function recordRunComplete(
   elapsedMs: number,
 ): { episodesCleared: number; bestClearMs: number | null } {
   const db = getDb();
-  db.prepare('UPDATE players SET episodes_cleared = episodes_cleared + 1 WHERE nick = ?').run(nick);
+  // 클리어 보상 — 상점의 유일한 수입원. 난이도가 곧 보상이다 (260807)
+  const gems = difficulty === 'hard' ? 600 : difficulty === 'normal' ? 350 : 180;
+  db.prepare(
+    'UPDATE players SET episodes_cleared = episodes_cleared + 1, gems = gems + ? WHERE nick = ?',
+  ).run(gems, nick);
   if (difficulty !== 'easy') {
     db.prepare(`
       UPDATE players SET best_clear_ms = ?
