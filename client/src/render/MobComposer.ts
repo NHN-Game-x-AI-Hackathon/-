@@ -758,7 +758,7 @@ export function ensureMobTextures(scene: Phaser.Scene): void {
 // 그게 나다. 머리/몸/다리 3분할과 앞머리·목도리로 정면을 만든다.
 // 기본 방향은 오른쪽 — Phaser setFlipX 규약(GDD §6.2(5))을 따른다.
 
-type Pose = 'idle' | 'runA' | 'runB' | 'jump';
+type Pose = 'idle' | 'runA' | 'runB' | 'jump' | 'atkA' | 'atkB';
 
 const PLAYER_W = 30;
 const PLAYER_H = 46;
@@ -784,7 +784,27 @@ export interface PlayerLook {
   chest: Tier | null;
   legs: Tier | null;
   avatar: { hair: string | null; top: string | null; bottom: string | null; back: string | null };
+  /**
+   * 무기 외형 시드 — 아이템의 Visual(bladeId/hiltId/paletteId)에서 온다.
+   * 같은 클래스라도 아이템마다 날 색·길이·자루가 달라야 "새 무기를 얻었다"가 보인다.
+   */
+  weaponVisual?: { bladeId: number; hiltId: number; paletteId: number } | null;
 }
+
+/** 날 색 팔레트 — paletteId 로 고른다. 강철·서리·잉걸·놋쇠·그림자·뼈… */
+const BLADE_PALETTE: readonly string[] = [
+  '#c4ccd2', // 강철
+  '#a8d4e8', // 서리
+  '#e8a34b', // 달군 쇠
+  '#d8c48a', // 놋쇠
+  '#8e93c9', // 어스름
+  '#e0dcc8', // 뼈
+  '#9fc2a0', // 이끼 낀 쇠
+  '#c98a8a', // 녹슨 피
+  '#bfa9d8', // 자석(磁)
+  '#8fa0a8', // 무명 강철
+];
+const HILT_PALETTE: readonly string[] = ['#4a3227', '#2f2a24', '#5d4433', '#3a3f4a', '#54463a'];
 
 export const DEFAULT_LOOK: PlayerLook = {
   weapon: 'sword',
@@ -808,11 +828,20 @@ function drawPlayer(
   pose: Pose,
   look: PlayerLook = DEFAULT_LOOK,
 ): void {
-  const bob = pose === 'runB' ? 1 : 0;
+  const bob = pose === 'runB' ? 1 : pose === 'atkB' ? 1 : 0;
   const airborne = pose === 'jump';
+  const atk = pose === 'atkA' || pose === 'atkB';
   const top = 3 + bob;
 
   if (!airborne) contactShadow(ctx, w * 0.5, h - 1.5, 9);
+
+  // 공격 포즈 — 몸을 통째로 앞으로 기울인다. 이 한 줄이 "휘둘렀다"를 만든다
+  if (atk) {
+    ctx.save();
+    ctx.translate(w * 0.5, h);
+    ctx.rotate(pose === 'atkA' ? -0.1 : 0.13);
+    ctx.translate(-w * 0.5, -h);
+  }
 
   // 등 뒤 망토 (아바타 back) — 모든 것보다 먼저, 몸 뒤에 깔린다
   if (look.avatar.back !== null) {
@@ -935,12 +964,37 @@ function drawPlayer(
   // 들고 있는 무기 — 클래스별 실루엣 (페이퍼돌의 핵심 레이어).
   // 손보다 먼저 그려 그립이 손에 덮이게 한다. 캔버스가 30px 라 길이를 조절해 잘림을 막는다.
   if (look.weapon !== null) {
-    const hx = airborne ? 26.5 : pose === 'runA' ? 25 : 23.2;
-    const hy = airborne ? 12 : pose === 'runA' ? 26 + bob : 28 + bob;
-    const dx = airborne ? 0.3 : pose === 'runA' ? 0.58 : 0.6;
-    const dy = airborne ? -0.94 : 0.78;
-    const cap = pose === 'runA' ? 8 : 10;
+    // 공격 프레임에서는 손이 머리 위(A)로 갔다가 앞아래(B)로 내려온다
+    const hx = atk ? (pose === 'atkA' ? 22 : 27) : airborne ? 26.5 : pose === 'runA' ? 25 : 23.2;
+    const hy = atk
+      ? pose === 'atkA'
+        ? 12
+        : 24 + bob
+      : airborne
+        ? 12
+        : pose === 'runA'
+          ? 26 + bob
+          : 28 + bob;
+    const dx = atk
+      ? pose === 'atkA'
+        ? 0.42
+        : 0.95
+      : airborne
+        ? 0.3
+        : pose === 'runA'
+          ? 0.58
+          : 0.6;
+    const dy = atk ? (pose === 'atkA' ? -0.91 : 0.3) : airborne ? -0.94 : 0.78;
+    const cap = atk ? 12 : pose === 'runA' ? 8 : 10;
     ctx.lineCap = 'butt';
+
+    // 아이템별 외형 — 같은 '검'도 날 색·길이·자루가 다르다
+    const wv = look.weaponVisual ?? null;
+    const bladeColor = BLADE_PALETTE[(wv?.paletteId ?? 0) % BLADE_PALETTE.length] ?? '#c4ccd2';
+    const hiltColor = HILT_PALETTE[(wv?.hiltId ?? 0) % HILT_PALETTE.length] ?? LEATHER;
+    /** -1 ~ +2px 길이 편차 — bladeId 가 형태의 개성을 만든다 */
+    const lenBias = ((wv?.bladeId ?? 0) % 4) - 1;
+    const widthBias = (wv?.bladeId ?? 0) % 3 === 2 ? 0.7 : 0; // 3개 중 하나는 두껍다
 
     const line = (
       x0: number,
@@ -974,24 +1028,24 @@ function drawPlayer(
 
     switch (look.weapon) {
       case 'greatsword':
-        blade(Math.min(cap + 3, 12), '#c4ccd2', 3.2, 4.8);
+        blade(Math.min(cap + 3 + lenBias, 12), bladeColor, 3.2 + widthBias, 4.8 + widthBias);
         guard();
         break;
       case 'dagger':
-        blade(6, '#c4ccd2', 2, 3.2);
+        blade(6 + Math.max(0, lenBias), bladeColor, 2 + widthBias, 3.2 + widthBias);
         guard();
         break;
       case 'spear': {
         // 장봉은 손에서 위아래로 길게 — 세로로 세워 든다
-        line(hx, hy + 8, hx + 2, hy - 14, LEATHER, 2.6);
-        line(hx + 1.6, hy - 13, hx + 2.4, hy - 17, '#c4ccd2', 2.4);
+        line(hx, hy + 8, hx + 2, hy - 14, hiltColor, 2.6);
+        line(hx + 1.6, hy - 13, hx + 2.4, hy - 17 - lenBias, bladeColor, 2.4 + widthBias);
         break;
       }
       case 'axe': {
-        blade(7, LEATHER, 2.4, 3.6); // 자루
+        blade(7, hiltColor, 2.4, 3.6); // 자루
         const ax = hx + dx * 6;
         const ay = hy + dy * 6;
-        ctx.fillStyle = '#aab2b8';
+        ctx.fillStyle = bladeColor;
         ctx.beginPath();
         ctx.moveTo(ax, ay - 3.4);
         ctx.lineTo(ax + 4.2, ay - 1.8);
@@ -1032,7 +1086,7 @@ function drawPlayer(
       }
       case 'staff': {
         // 지팡이 — 세로 장대 + 머리의 보석
-        line(hx, hy + 8, hx + 1.5, hy - 13, '#5d4433', 2.4);
+        line(hx, hy + 8, hx + 1.5, hy - 13 - lenBias, hiltColor, 2.4);
         ctx.fillStyle = '#c9aaff';
         ctx.beginPath();
         ctx.arc(hx + 1.8, hy - 14.5, 2.2, 0, Math.PI * 2);
@@ -1043,7 +1097,7 @@ function drawPlayer(
         break;
       }
       default:
-        blade(cap, '#c4ccd2', 2.2, 3.6); // sword
+        blade(cap + lenBias, bladeColor, 2.2 + widthBias, 3.6 + widthBias); // sword
         guard();
     }
     ctx.lineCap = 'round';
@@ -1129,6 +1183,8 @@ function drawPlayer(
   dot(ctx, 19.5, top + 7.5, 1.3, OUTLINE);
   ctx.fillStyle = 'rgba(255,243,220,0.5)';
   ctx.fillRect(12, top + 1.5, 5, 1.2);
+
+  if (atk) ctx.restore();
 }
 
 const PLAYER_POSE: Record<string, Pose> = {
@@ -1137,6 +1193,10 @@ const PLAYER_POSE: Record<string, Pose> = {
   'player-run-a': 'runA',
   'player-run-b': 'runB',
   'player-jump': 'jump',
+  // 공격 2프레임 — 치켜들었다(A) 내리친다(B). 궤적만 있고 몸이 안 움직이면
+  // "이펙트만 나가고 캐릭터는 가만히 있는" 싸구려 타격이 된다
+  'player-atk-a': 'atkA',
+  'player-atk-b': 'atkB',
 };
 
 /**

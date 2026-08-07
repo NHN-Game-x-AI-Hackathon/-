@@ -231,6 +231,9 @@ export class Mob extends Phaser.Physics.Arcade.Sprite {
   private nextAt = 0;
   private pounceAt = 0;
   private dashFromX = 0;
+  /** slow 옵션 — 이 시각까지 속도가 (1 - slowAmt) 배가 된다 */
+  private slowUntil = 0;
+  private slowAmt = 0;
   private facing: 1 | -1 = -1;
   private staggerUntil = 0;
   private turnPendingSince = 0;
@@ -386,7 +389,25 @@ export class Mob extends Phaser.Physics.Arcade.Sprite {
 
   private walkTo(px: number, speed: number): void {
     const dir = this.face(px);
-    this.ab.setVelocityX(dir * speed);
+    this.ab.setVelocityX(dir * speed * this.slowFactor());
+  }
+
+  /** slow 옵션이 걸려 있으면 1 미만. 이동·돌진 속도에 곱한다 */
+  private slowFactor(): number {
+    if (this.scene.time.now >= this.slowUntil) return 1;
+    return 1 - this.slowAmt;
+  }
+
+  /** 장비 slow 옵션 적용. 더 센 것이 이긴다 — 겹쳐서 정지시키지 않는다 */
+  applySlow(amount: number, durationMs: number): void {
+    if (this.mode === 'dead' || !this.active) return;
+    const a = Phaser.Math.Clamp(amount, 0, 0.6);
+    if (a >= this.slowAmt || this.scene.time.now >= this.slowUntil) this.slowAmt = a;
+    this.slowUntil = Math.max(this.slowUntil, this.scene.time.now + durationMs);
+    this.setTint(0x9fd6e8); // 얼어붙은 파란 기 — 걸렸다는 사실이 보여야 한다
+    this.scene.time.delayedCall(durationMs, () => {
+      if (this.active && this.scene.time.now >= this.slowUntil) this.clearTint();
+    });
   }
 
   private beginTelegraph(mode: MobMode, time: number, ms: number): void {

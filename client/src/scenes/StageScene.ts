@@ -48,6 +48,12 @@ import {
 } from '@shared/types';
 import Phaser from 'phaser';
 import { type HitInfo, type SwingInfo, WeaponAttack } from '../combat/Attack';
+import {
+  OptionRuntime,
+  type OptionTrigger,
+  type TriggerContext,
+  collectOptions,
+} from '../combat/Options';
 import type { Mob, MobKind } from '../entities/Mob';
 import {
   BOSS_STAGE_NO,
@@ -746,6 +752,20 @@ export class StageScene extends Phaser.Scene {
     this.fx.damageNumber(info.x, info.y - 20, info.damage, info.isCrit);
     if (info.killed) this.fx.hitStop(70);
     else if (info.isCrit) this.fx.hitStop(50);
+
+    // ★ 장비 옵션 발동 — 이 세 줄이 "AI가 붙인 효과"를 실재하게 만든다
+    const at = { x: info.x, y: info.y };
+    const now = this.time.now;
+    this.applyOutcome(this.opts.fire(now, this.triggerCtx('on_hit', info.damage, info.isCrit)), at);
+    if (info.isCrit) {
+      this.applyOutcome(this.opts.fire(now, this.triggerCtx('on_crit', info.damage, true)), at);
+    }
+    if (info.killed) {
+      this.applyOutcome(
+        this.opts.fire(now, this.triggerCtx('on_kill', info.damage, info.isCrit)),
+        at,
+      );
+    }
   };
 
   private readonly onSwing = (s: SwingInfo): void => {
@@ -1233,6 +1253,156 @@ export class StageScene extends Phaser.Scene {
     if (this.hpMax > prevMax) this.hp += this.hpMax - prevMax;
     this.hp = Phaser.Math.Clamp(this.hp, 0, this.hpMax);
     hud.setHp(this.hp, this.hpMax);
+
+    // 장비의 옵션이 곧 전투의 규칙이 된다 (Options.ts)
+    const all = collectOptions(this.gear as unknown as Parameters<typeof collectOptions>[0]);
+    this.opts.setOptions(all);
+
+    // ── 부위 특성 (260807) — 옵션 목록이 조작 자체를 바꾼다 ──
+    // 각반(신발): buff_speed 를 가지면 공중 점프, knockback 을 가지면 체공
+    const legs = this.gear.legs?.archetype.options ?? [];
+    this.airJumpsMax = legs.some((o) => o.effect === 'buff_speed') ? 1 : 0;
+    this.hoverBoots = legs.some((o) => o.effect === 'knockback' || o.effect === 'shield');
+    // 무기의 buff_speed = 대시가 순간이동이 된다 (거리 2배·잔상)
+    this.teleportDash = (this.gear.weapon?.archetype.options ?? []).some(
+      (o) => o.effect === 'buff_speed',
+    );
+    // 갑옷의 damage/aoe_burst = 맞으면 되받아친다 (반사)
+    const chest = this.gear.chest?.archetype.options ?? [];
+    const reflectOpt = chest.find((o) => o.effect === 'damage' || o.effect === 'aoe_burst');
+    this.reflectPct = reflectOpt ? Math.min(60, reflectOpt.magnitude) / 100 : 0;
+  }
+
+  /** 각반 특성 */
+  private hoverBoots = false;
+  /** 무기 특성 — 대시가 순간이동 */
+  private teleportDash = false;
+  /** 갑옷 특성 — 받은 피해의 이 비율만큼 되받아친다 */
+  private reflectPct = 0;
+
+  // ── 장비 옵션 런타임 ───────────────────────────
+
+  private readonly opts = new OptionRuntime();
+  /** 곱연산 버프. 만료 시각과 함께 든다 */
+  private atkMul = 1;
+  private speedMul = 1;
+  private buffUntil = 0;
+  /** 피해 흡수막 — 남은 양 */
+  private shieldHp = 0;
+  /** 지속 피해 — 대상별로 남은 tick */
+  private readonly dots: Array<{ mob: Mob; dps: number; until: number; nextAt: number }> = [];
+
+  private triggerCtx(trigger: OptionTrigger, baseDamage: number, isCrit: boolean): TriggerContext {
+    return {
+      trigger,
+      baseDamage,
+      isCrit,
+      hpRatio: this.hp / Math.max(1, this.hpMax),
+      enemyCount: this.spawner.group.getChildren().length,
+      comboCount: this.attack.comboIndex,
+      maxHp: this.hpMax,
+    };
+  }
+
+  /** 옵션이 요청한 일을 실제로 일으킨다. 여기가 "효과가 있다"의 정의다 */
+  private applyOutcome(o: ReturnType<OptionRuntime['fire']>, at: { x: number; y: number }): void {
+    const now = this.time.now;
+
+    if (o.bonusDamage >= 1) {
+      const target = this.nearestMob(at.x, at.y, 70);
+      if (target) target.takeDamage(Math.round(o.bonusDamage), 0);
+      this.fx.hitSpark(at.x, at.y, this.facing);
+    }
+
+    if (o.splash) {
+      const r = o.splash.radius;
+      let hit = 0;
+      for (const obj of this.spawner.group.getChildren()) {
+        const m = obj as Mob;
+        if (!m.active || m.hp <= 0) continue;
+        if (Phaser.Math.Distance.Between(m.x, m.y, at.x, at.y) > r) continue;
+        // 연쇄는 3마리까지 — 화면을 통째로 지우면 전투가 사라진다
+        if (o.splash.chain && hit >= 3) break;
+        m.takeDamage(Math.max(1, Math.round(o.splash.damage)), 0);
+        hit++;
+      }
+      if (hit > 0) {
+        this.fx.deathBurst(at.x, at.y, o.splash.chain ? 'summon' : 'bomber');
+        this.fx.screenShake(4, 120);
+      }
+    }
+
+    if (o.dot) {
+      const target = this.nearestMob(at.x, at.y, 70);
+      if (target) {
+        this.dots.push({
+          mob: target,
+          dps: o.dot.dps,
+          until: now + o.dot.durationMs,
+          nextAt: now + 500,
+        });
+      }
+    }
+
+    if (o.heal > 0) {
+      this.hp = Math.min(this.hpMax, this.hp + Math.round(o.heal));
+      hud.setHp(this.hp, this.hpMax);
+    }
+    if (o.shield > 0) this.shieldHp = Math.max(this.shieldHp, Math.round(o.shield));
+
+    if (o.atkMul !== 1 || o.speedMul !== 1) {
+      this.atkMul = o.atkMul;
+      this.speedMul = o.speedMul;
+      this.buffUntil = now + o.buffMs;
+    }
+
+    if (o.slow > 0) {
+      for (const obj of this.spawner.group.getChildren()) {
+        const m = obj as Mob;
+        if (!m.active) continue;
+        if (Phaser.Math.Distance.Between(m.x, m.y, at.x, at.y) <= 90) m.applySlow(o.slow, o.slowMs);
+      }
+    }
+
+    // 옵션이 일했다는 사실은 화면에 남아야 한다 — 안 그러면 있으나 없으나다
+    for (const f of o.flavors.slice(0, 1)) hud.notify(`✦ ${f}`);
+  }
+
+  private nearestMob(x: number, y: number, maxDist: number): Mob | null {
+    let best: Mob | null = null;
+    let bestD = maxDist;
+    for (const obj of this.spawner.group.getChildren()) {
+      const m = obj as Mob;
+      if (!m.active || m.hp <= 0) continue;
+      const d = Phaser.Math.Distance.Between(m.x, m.y, x, y);
+      if (d < bestD) {
+        bestD = d;
+        best = m;
+      }
+    }
+    return best;
+  }
+
+  /** 지속 피해·버프 만료. update 가 매 프레임 부른다 */
+  private tickOptions(time: number): void {
+    if (this.buffUntil > 0 && time >= this.buffUntil) {
+      this.buffUntil = 0;
+      this.atkMul = 1;
+      this.speedMul = 1;
+    }
+    for (let i = this.dots.length - 1; i >= 0; i--) {
+      const d = this.dots[i];
+      if (!d) continue;
+      if (time >= d.until || !d.mob.active || d.mob.hp <= 0) {
+        this.dots.splice(i, 1);
+        continue;
+      }
+      if (time >= d.nextAt) {
+        d.nextAt = time + 500;
+        d.mob.takeDamage(Math.max(1, Math.round(d.dps / 2)), 0);
+        this.fx.hitSpark(d.mob.x, d.mob.y, 1);
+      }
+    }
   }
 
   /**
@@ -1343,12 +1513,21 @@ export class StageScene extends Phaser.Scene {
 
   private currentLook(): PlayerLook {
     const av = getAvatar();
+    const w = this.gear.weapon;
     return {
-      weapon: this.gear.weapon ? (this.gear.weapon.archetype.weaponClass ?? 'sword') : null,
+      weapon: w ? (w.archetype.weaponClass ?? 'sword') : null,
       helm: this.gear.helm?.instance.tier ?? null,
       chest: this.gear.chest?.instance.tier ?? null,
       legs: this.gear.legs?.instance.tier ?? null,
       avatar: { hair: av.hair, top: av.top, bottom: av.bottom, back: av.back },
+      // 아이템의 Visual 이 무기 생김새를 만든다 — 같은 검도 아이템마다 다르다
+      weaponVisual: w
+        ? {
+            bladeId: w.archetype.visual.bladeId,
+            hiltId: w.archetype.visual.hiltId,
+            paletteId: w.archetype.visual.paletteId,
+          }
+        : null,
     };
   }
 
@@ -1510,7 +1689,21 @@ export class StageScene extends Phaser.Scene {
     const time = this.time.now;
     if (time < this.invulnUntil) return;
 
-    const dmg = Math.max(1, Math.round(amount * (100 / (100 + this.stats.def))));
+    let dmg = Math.max(1, Math.round(amount * (100 / (100 + this.stats.def))));
+
+    // 흡수막이 먼저 깎인다 — shield 옵션이 실제로 한 대를 막아 준다
+    if (this.shieldHp > 0) {
+      const absorbed = Math.min(this.shieldHp, dmg);
+      this.shieldHp -= absorbed;
+      dmg -= absorbed;
+      this.fx.hitSpark(this.player.x, this.player.y, this.facing);
+      if (dmg <= 0) {
+        this.invulnUntil = time + HIT_IFRAME_MS;
+        hud.notify('✦ 막았다');
+        return;
+      }
+    }
+
     this.hp = Math.max(0, this.hp - dmg);
     this.invulnUntil = time + HIT_IFRAME_MS;
 
@@ -1519,6 +1712,21 @@ export class StageScene extends Phaser.Scene {
     this.fx.screenShake(7, 190);
     const away = sourceX <= this.player.x ? 1 : -1;
     this.player.body.setVelocity(away * 230, -210);
+
+    // 갑옷 반사 — 때린 놈이 대가를 치른다
+    if (this.reflectPct > 0) {
+      const back = this.nearestMob(this.player.x, this.player.y, 120);
+      if (back) {
+        back.takeDamage(Math.max(1, Math.round(dmg * this.reflectPct)), 0);
+        this.fx.hitSpark(back.x, back.y, this.facing);
+        hud.notify('✦ 갑옷이 되받아쳤다');
+      }
+    }
+
+    // 피격 트리거 — on_damaged / on_hp_below
+    const at = { x: this.player.x, y: this.player.y };
+    this.applyOutcome(this.opts.fire(time, this.triggerCtx('on_damaged', dmg, false)), at);
+    this.applyOutcome(this.opts.fire(time, this.triggerCtx('on_hp_below', dmg, false)), at);
 
     if (this.hp <= 0) this.finish('dead');
   }
@@ -1714,6 +1922,7 @@ export class StageScene extends Phaser.Scene {
       return;
     }
 
+    this.tickOptions(time);
     this.handleMove(time);
     this.handleCombat();
 
@@ -1726,6 +1935,13 @@ export class StageScene extends Phaser.Scene {
   }
 
   private wasGrounded = true;
+  /** 공격 포즈를 유지할 시각. handleCombat 이 세운다 */
+  private swingUntil = 0;
+  /** 이번 판에서 남은 공중 점프 — 신발 옵션(buff_speed 계열)이 늘린다 */
+  private airJumps = 0;
+  private airJumpsMax = 0;
+  /** 부유(체공) 종료 시각 */
+  private hoverUntil = 0;
 
   private handleMove(time: number): void {
     const body = this.player.body;
@@ -1759,6 +1975,7 @@ export class StageScene extends Phaser.Scene {
     const speed =
       MOVE_SPEED_PX *
       (1 + this.stats.move / 100) *
+      this.speedMul * // buff_speed 옵션이 실제 발걸음에 곱해진다
       (this.attack.isAttacking ? ATTACK_MOVE_SCALE : 1);
 
     if (left && !right) {
@@ -1776,7 +1993,26 @@ export class StageScene extends Phaser.Scene {
       Phaser.Input.Keyboard.JustDown(this.cursors.up) ||
       Phaser.Input.Keyboard.JustDown(this.keys.W) ||
       Phaser.Input.Keyboard.JustDown(this.keys.SPACE);
-    if (jump && onGround) body.setVelocityY(-JUMP_VELOCITY);
+
+    if (onGround) this.airJumps = this.airJumpsMax;
+    if (jump) {
+      if (onGround) {
+        body.setVelocityY(-JUMP_VELOCITY);
+      } else if (this.airJumps > 0) {
+        // 신발(각반) 효과 — 공중 점프. 두 번째 점프는 조금 약하되 확실히 뜬다
+        this.airJumps -= 1;
+        body.setVelocityY(-JUMP_VELOCITY * 0.86);
+        this.fx.landPuff(this.player.x, this.player.y + 16);
+        hud.notify('✦ 공중 도약');
+      } else if (this.hoverBoots) {
+        // 더 누를 점프가 없으면 잠깐 체공한다 — 화살 피하기의 새 답
+        this.hoverUntil = time + 700;
+      }
+    }
+    // 체공 중 — 중력을 거의 지운다
+    if (this.hoverBoots && time < this.hoverUntil && !onGround && !this.dashing) {
+      body.setVelocityY(Math.min(body.velocity.y, 18));
+    }
 
     const wantDash =
       Phaser.Input.Keyboard.JustDown(this.keys.K) ||
@@ -1789,6 +2025,30 @@ export class StageScene extends Phaser.Scene {
   }
 
   private startDash(time: number): void {
+    // 회피 트리거 — 대시는 이 게임의 '회피'다 (on_dodge)
+    this.applyOutcome(this.opts.fire(time, this.triggerCtx('on_dodge', 0, false)), {
+      x: this.player.x,
+      y: this.player.y,
+    });
+    // 무기 특성 — 대시가 순간이동이 된다. 이동이 아니라 '사라졌다 나타난다'
+    if (this.teleportDash) {
+      const bounds = this.physics.world.bounds;
+      const to = Phaser.Math.Clamp(
+        this.player.x + this.facing * 190,
+        bounds.x + 24,
+        bounds.right - 24,
+      );
+      this.ghost();
+      this.fx.deathBurst(this.player.x, this.player.y, 'summon');
+      this.player.setPosition(to, this.player.y);
+      this.fx.deathBurst(to, this.player.y, 'summon');
+      this.dashReadyAt = time + DASH_COOLDOWN_MS;
+      this.invulnUntil = Math.max(this.invulnUntil, time + (DASH_IFRAMES / 60) * 1000);
+      this.player.body.setVelocity(0, 0);
+      hud.notify('✦ 순간이동');
+      return;
+    }
+
     this.dashing = true;
     this.dashUntil = time + DASH_MS;
     this.dashReadyAt = time + DASH_COOLDOWN_MS;
@@ -1821,15 +2081,16 @@ export class StageScene extends Phaser.Scene {
       this.keys.J.isDown ||
       (this.input.activePointer.isDown && this.input.activePointer.leftButtonDown());
     if (!pressed || this.dashing) return;
-    this.attack.tryAttack(
+    const fired = this.attack.tryAttack(
       this.player.x,
       this.player.y,
       this.facing,
       this.spawner.group,
-      this.stats.atk,
+      this.stats.atk * this.atkMul, // buff_atk 가 실제 피해에 곱해진다
       this.stats.crit,
       this.stats.critDmg,
     );
+    if (fired) this.swingUntil = this.time.now + 220; // 공격 포즈 유지 시간
   }
 
   /**
@@ -1903,7 +2164,10 @@ export class StageScene extends Phaser.Scene {
     const onGround = body.blocked.down || body.touching.down;
 
     let key = 'player-idle';
-    if (!onGround || this.dashing) {
+    if (time < this.swingUntil) {
+      // 공격 2프레임 — 앞 40% 는 치켜듦(A), 뒤는 내려침(B)
+      key = time < this.swingUntil - 130 ? 'player-atk-a' : 'player-atk-b';
+    } else if (!onGround || this.dashing) {
       key = 'player-jump';
     } else if (Math.abs(body.velocity.x) > 24) {
       if (time >= this.stepAt) {

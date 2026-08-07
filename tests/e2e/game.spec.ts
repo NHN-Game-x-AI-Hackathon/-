@@ -518,7 +518,7 @@ test.describe('UX. 슬롯 파고들기 · 착용품 보호', () => {
     expect(backOk, '뒤로 눌러도 착용 전체로 안 돌아온다').toBe(true);
   });
 
-  test('[U2] 착용 중인 장비는 대장간에 들어가지 않는다', async ({ page }) => {
+  test('[U2] 착용 중인 장비도 누르면 해제되며 화로에 오른다 (260807)', async ({ page }) => {
     test.setTimeout(75_000);
     await enterGame(page, '착용보호');
 
@@ -530,30 +530,28 @@ test.describe('UX. 슬롯 파고들기 · 착용품 보호', () => {
     await page.keyboard.press('f');
     await page.waitForTimeout(1200);
 
-    const locked = await page.evaluate(() => {
-      const root = document.getElementById('ui-overlay');
-      const cells = [...(root?.querySelectorAll('.cell[data-locked]') ?? [])];
-      return {
-        count: cells.length,
-        note: /착용 중이라 넣을 수 없습니다/.test(root?.textContent ?? ''),
-      };
-    });
-    console.log('잠긴 칸:', JSON.stringify(locked));
-    expect(locked.count, '착용 중인데 잠금 표시가 없다').toBeGreaterThan(0);
+    // 착(着) 표시는 남는다 — 조용히 녹는 일은 없어야 하므로 상태는 계속 보인다
+    const marked = await page.evaluate(
+      () => document.querySelectorAll('#ui-overlay .cell[data-locked]').length,
+    );
+    expect(marked, '착용 표시가 사라졌다 — 무엇이 벗겨지는지 알 수 없다').toBeGreaterThan(0);
 
-    // 눌러도 슬롯에 들어가면 안 된다
-    const before = await page.evaluate(
-      () => (document.getElementById('ui-overlay')?.textContent ?? '').match(/(\d) \/ 9 칸/)?.[1],
-    );
+    const filled = () =>
+      page.evaluate(
+        () => (document.getElementById('ui-overlay')?.textContent ?? '').match(/(\d) \/ 9 칸/)?.[1],
+      );
+    const before = await filled();
     await page.evaluate(() => {
-      document.querySelector<HTMLElement>('.cell[data-locked]')?.click();
+      document.querySelector<HTMLElement>('#forge-picker .cell[data-uid]')?.click();
     });
-    await page.waitForTimeout(800);
-    const after = await page.evaluate(
-      () => (document.getElementById('ui-overlay')?.textContent ?? '').match(/(\d) \/ 9 칸/)?.[1],
-    );
+    await page.waitForTimeout(900);
+    const after = await filled();
     console.log(`슬롯 채움: ${before} → ${after}`);
-    expect(after, '착용 중인 장비가 대장간에 들어갔다').toBe(before);
+    expect(after, '착용 중인 장비를 눌렀는데 화로에 안 올라갔다').not.toBe(before);
+
+    // 실제로 벗겨졌는지 — 씬의 착용 상태로 확인한다
+    const now = await combatState(page);
+    expect(now?.equipped ?? [], '화로에 올렸는데 여전히 착용 중이다').not.toContain('weapon');
   });
 
   test('[U4] 확인 단계에 결과 미리보기가 뜬다 — 미발견 조합은 물음표', async ({ page }) => {
@@ -561,16 +559,11 @@ test.describe('UX. 슬롯 파고들기 · 착용품 보호', () => {
     await page.keyboard.press('f');
     await page.waitForTimeout(1000);
 
-    // 기본검 해제 후 투입 + 재료 하나
-    await page.evaluate(() =>
-      document.querySelector<HTMLElement>('[data-act="unequip-base"]')?.click(),
-    );
-    await page.waitForTimeout(500);
+    // 착용 중이어도 첫 칸을 누르면 해제되며 베이스로 들어간다 (260807)
     await page.evaluate(() => {
-      const c = [...document.querySelectorAll<HTMLElement>('#forge-picker .cell[data-uid]')];
-      c[1]?.click();
+      document.querySelector<HTMLElement>('#forge-picker .cell[data-uid]')?.click();
     });
-    await page.waitForTimeout(400);
+    await page.waitForTimeout(600);
     await page.evaluate(() => document.querySelector<HTMLElement>('#forge-next')?.click());
     // 미리보기 fetch 대기
     await page.waitForTimeout(2000);
@@ -593,36 +586,34 @@ test.describe('UX. 슬롯 파고들기 · 착용품 보호', () => {
     expect(pv.text.length, '미리보기 영역이 비어 있다').toBeGreaterThan(10);
   });
 
-  test('[U3] 막다른 길이 없다 — 넣을 베이스가 착용품뿐이면 해제 경로가 보인다', async ({
-    page,
-  }) => {
+  test('[U3] 막다른 길이 없다 — 착용품뿐이어도 바로 넣을 수 있다', async ({ page }) => {
     await enterGame(page, '탈출구');
     await page.keyboard.press('f');
     await page.waitForTimeout(1200);
 
-    const exitPath = await page.evaluate(() => {
+    const info = await page.evaluate(() => {
       const root = document.getElementById('ui-overlay');
       return {
-        hasExit: !!root?.querySelector('[data-act="unequip-base"]'),
-        hint: /해제/.test(root?.textContent ?? ''),
+        cells: root?.querySelectorAll('#forge-picker .cell[data-uid]').length ?? 0,
+        hint: /누르면 해제되며 들어갑니다/.test(root?.textContent ?? ''),
         buttons: root?.querySelectorAll('button, .btn').length ?? 0,
       };
     });
-    console.log('탈출구:', JSON.stringify(exitPath));
-    expect(exitPath.hasExit, '베이스가 전부 착용 중인데 나갈 길이 없다 — 막다른 길').toBe(true);
-    expect(exitPath.buttons, `버튼 ${exitPath.buttons}개 (하드룰 ≤3)`).toBeLessThanOrEqual(3);
+    console.log('대장간 진입 상태:', JSON.stringify(info));
+    expect(info.cells, '대장간에 넣을 수 있는 칸이 하나도 안 보인다').toBeGreaterThan(0);
+    expect(info.hint, '착용품을 넣는 방법이 화면에 안 적혀 있다').toBe(true);
+    expect(info.buttons, `버튼 ${info.buttons}개 (하드룰 ≤3)`).toBeLessThanOrEqual(3);
 
-    // 눌러서 실제로 들어가는지
     await page.evaluate(() => {
-      document.querySelector<HTMLElement>('[data-act="unequip-base"]')?.click();
+      document.querySelector<HTMLElement>('#forge-picker .cell[data-uid]')?.click();
     });
     await page.waitForTimeout(900);
     const after = await page.evaluate(() => {
       const txt = document.getElementById('ui-overlay')?.textContent ?? '';
       return { filled: txt.match(/(\d) \/ 9 칸/)?.[1], ready: /베이스가 들어갔습니다/.test(txt) };
     });
-    console.log('해제 후:', JSON.stringify(after));
-    expect(after.filled, '해제했는데 대장간에 안 들어갔다').toBe('1');
+    console.log('클릭 후:', JSON.stringify(after));
+    expect(after.filled, '눌렀는데 대장간에 안 들어갔다').toBe('1');
     expect(after.ready, '베이스로 인정되지 않았다').toBe(true);
   });
 });

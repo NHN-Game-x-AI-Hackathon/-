@@ -547,6 +547,23 @@ const INSTANCE_SEEDS: InstSeed[] = [
   },
   { uid: 'i03', archetypeId: 'wpn_rusty_trainer', tier: 'common', stats: { atk: 14, atkSpd: 2 } },
   { uid: 'i04', archetypeId: 'wpn_rusty_trainer', tier: 'common', stats: { atk: 12, hp: 18 } },
+  // 1스테이지부터 여러 무기가 떨어져야 8종 전투가 실제로 체험된다 (260807)
+  { uid: 'i20', archetypeId: 'wpn_hunter_bow', tier: 'common', stats: { atk: 13, crit: 4 } },
+  { uid: 'i21', archetypeId: 'wpn_woodcutter_axe', tier: 'common', stats: { atk: 16, move: -2 } },
+  { uid: 'i22', archetypeId: 'wpn_drill_spear', tier: 'common', stats: { atk: 15, atkSpd: 1 } },
+  { uid: 'i23', archetypeId: 'wpn_nameless_dagger', tier: 'common', stats: { atk: 11, atkSpd: 8 } },
+  {
+    uid: 'i24',
+    archetypeId: 'wpn_rusty_matchlock',
+    tier: 'rare',
+    stats: { atk: 27, crit: 7, atkSpd: 3 },
+  },
+  {
+    uid: 'i25',
+    archetypeId: 'wpn_ashwood_staff',
+    tier: 'rare',
+    stats: { atk: 29, hp: 22, move: 3 },
+  },
   {
     uid: 'i05',
     archetypeId: 'wpn_ashswallow_greatsword',

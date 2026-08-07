@@ -517,7 +517,8 @@ function pickerCell(v: ItemView): string {
   // 남은 개수만큼 계속 넣을 수 있다 (결정 6). 다 넣었으면 흐려진다
   const remaining = availableCount(v.instance.uid) - placedCount(v.instance.uid);
   return itemCell(v, {
-    dimmed: locked || remaining <= 0,
+    // 착용 중이어도 누르면 해제되며 들어간다 — 흐리게 만들 이유가 없다
+    dimmed: remaining <= 0,
     count: availableCount(v.instance.uid) > 1 ? Math.max(0, remaining) : undefined,
     viewerNick: st.nick,
     // 잠긴 칸도 누를 수는 있게 둔다 — 눌렀을 때 왜 안 되는지 말해 주는 편이
@@ -602,17 +603,13 @@ function materialsHtml(): string {
   const items = filledItems();
   const ok = hasBase();
 
-  // 픽업하면 더 센 것이 자동 장착되므로, 무기는 대개 "착용 중" 상태다.
-  // 그 상태에서 "무기 또는 방어구 1개 필수" 만 띄우면 넣을 게 눈앞에 있는데
-  // 왜 안 되는지 알 수 없는 막다른 길이 된다. 이유와 나갈 길을 같이 말한다.
-  const freeBase = st.inv.some(
-    (v) => v.archetype.kind !== 'material' && !isGearEquipped(v.instance.uid),
-  );
+  // 착용 중이어도 누르면 해제되며 들어간다 (260807) — 막다른 길은 사라졌다
+  const anyBase = st.inv.some((v) => v.archetype.kind !== 'material');
   const hint = ok
     ? hintLine('베이스가 들어갔습니다 — [다음]으로', 'ok')
-    : freeBase
-      ? hintLine('무기 또는 방어구 1개 필수', 'warn')
-      : hintLine('넣을 수 있는 무기·방어구가 없습니다 — 인벤토리(I)에서 해제하세요', 'warn');
+    : anyBase
+      ? hintLine('무기 또는 방어구 1개 필수 — 착용 중인 것도 누르면 해제되며 들어갑니다', 'warn')
+      : hintLine('넣을 무기·방어구가 없습니다 — 몹을 잡아 장비를 주우세요', 'warn');
 
   // 좌: 화로(3×3), 우: 인벤토리 — 넓은 화면에선 스크롤 없이 넣기가 한눈에 끝난다
   const body = `
@@ -628,10 +625,11 @@ function materialsHtml(): string {
   // 넣을 수 있는 베이스가 하나도 없으면 [비우기] 는 아무 일도 하지 않는다(칸이 비었으니).
   // 그 자리를 유일한 출구로 바꾼다 — 버튼 예산(≤3)은 그대로 두고 막다른 길만 없앤다.
   // 해제는 여전히 **명시적 행동**이다. 착용품이 조용히 녹는 일은 일어나지 않는다.
-  const mid =
-    !ok && !freeBase
-      ? button('무기 해제하고 넣기', { small: true, data: { act: 'unequip-base' } })
-      : button('비우기', { small: true, disabled: items.length === 0, data: { act: 'clear' } });
+  const mid = button('비우기', {
+    small: true,
+    disabled: items.length === 0,
+    data: { act: 'clear' },
+  });
 
   const foot = `${button('다음 →', {
     variant: 'primary',
@@ -1049,13 +1047,15 @@ function placeAt(uid: string, slot: number): void {
     return;
   }
 
-  // ★ 착용 중인 것은 녹이지 못한다.
-  // 벼리기는 재료를 소모하고 실패하면 파괴까지 한다. 지금 입고 있는 것이 그렇게
-  // 사라지면 다음 판을 맨몸으로 시작하게 되는데, 그 순간을 클릭 한 번으로 만들면 안 된다.
-  // 여기가 클릭·드래그 양쪽이 지나는 유일한 길목이라 검사는 이 한 곳이면 된다.
-  if (isGearEquipped(uid)) {
-    showToast(`${item.archetype.name} 은(는) 착용 중입니다 — 인벤토리(I)에서 해제 후 넣으세요`);
-    return;
+  // ★ 착용 중인 것도 넣을 수 있다 — 단 **자동으로 벗기고** 알린다 (260807).
+  //   예전에는 여기서 막고 "인벤토리에서 해제하세요"라고 돌려보냈는데,
+  //   자동 장착이 빈 칸만 채우도록 바뀐 뒤로는 첫 무기가 늘 착용 상태라
+  //   대장간이 텅 빈 것처럼 보였다. 인벤을 왕복시키는 UX 는 그 자체가 벌이다.
+  //   조용히 녹이지 않는다는 원칙은 "해제됨" 통지로 지킨다.
+  const wornSlot = gearSlotOfUid(uid);
+  if (wornSlot !== null) {
+    unequipGear(wornSlot);
+    showToast(`${item.archetype.name} 을(를) 해제하고 화로에 올렸습니다`);
   }
   // 찬 칸에 떨어뜨리면 그 칸의 물건을 밀어내지 않는다 — 조용히 사라지는 게 제일 나쁘다
   let target = slot;
