@@ -159,6 +159,8 @@ interface State {
   forgeCount: number;
   phase: Phase;
   query: string;
+  /** 픽커 분류 탭 (260807) */
+  pickTab: PickTab;
   result: ForgeResponse | null;
   /** 확인 단계의 결과 미리보기 (결정 8·9). null = 아직/실패 → 로컬 폴백 표시 */
   preview: ForgePreviewResponse | null;
@@ -198,6 +200,7 @@ const st: State = {
   forgeCount: ONBOARDING_FORGE_COUNT,
   phase: 'materials',
   query: '',
+  pickTab: 'all',
   result: null,
   preview: null,
   previewSeq: 0,
@@ -527,40 +530,68 @@ function pickerCell(v: ItemView): string {
   });
 }
 
+/** 대장간 픽커 분류 (260807) — 부위별로 골라 담는다. 인벤을 왕복할 이유가 없어졌다 */
+type PickTab = 'all' | 'weapon' | 'helm' | 'chest' | 'legs' | 'material';
+
+const PICK_TAB_KO: Record<PickTab, string> = {
+  all: '전체',
+  weapon: '무기',
+  helm: '투구',
+  chest: '상의',
+  legs: '하의',
+  material: '재료',
+};
+
+function matchesTab(v: ItemView, tab: PickTab): boolean {
+  if (tab === 'all') return true;
+  if (tab === 'material') return v.archetype.kind === 'material';
+  if (tab === 'weapon') return v.archetype.kind === 'weapon';
+  return v.archetype.kind === 'armor' && v.archetype.armorSlot === tab;
+}
+
 function pickerHtml(): string {
   const q = st.query.trim();
-  const list = q
+  const searched = q
     ? st.inv.filter((v) => v.archetype.name.includes(q) || kindKo(v.archetype).includes(q))
     : st.inv;
+  const list = searched.filter((v) => matchesTab(v, st.pickTab));
 
-  // 베이스(무기·방어구)를 앞으로 끌어올린다. 재료가 훨씬 많이 떨어지므로 섞어 놓으면
-  // "무기 또는 방어구 1개 필수" 를 읽고도 그걸 찾느라 헤맨다.
-  // 착용 중인 것은 어차피 못 넣으므로 맨 뒤로 보낸다.
-  const rank = (v: ItemView): number => {
-    if (isGearEquipped(v.instance.uid)) return 2;
-    return v.archetype.kind === 'material' ? 1 : 0;
-  };
+  // 탭 — 개수를 함께 적는다. 0개인 탭도 남긴다("여긴 아직 비었다"도 정보다)
+  const tabs = (Object.keys(PICK_TAB_KO) as PickTab[])
+    .map((t) => {
+      const n = searched.filter((v) => matchesTab(v, t)).length;
+      return `<div class="forge-tab${st.pickTab === t ? ' is-on' : ''}"
+        data-act="pick-tab" data-key="${t}" role="tab"
+        aria-selected="${st.pickTab === t}" tabindex="0">
+        ${PICK_TAB_KO[t]}<span class="forge-tab__n">${n}</span>
+      </div>`;
+    })
+    .join('');
+
+  // 착용 중인 것은 눌러야 벗겨지므로 뒤로 보낸다 — 실수로 먼저 집히지 않게
+  const rank = (v: ItemView): number => (isGearEquipped(v.instance.uid) ? 1 : 0);
   const sorted = [...list].sort((a, b) => rank(a) - rank(b));
-
-  const lockedCount = list.filter((v) => isGearEquipped(v.instance.uid)).length;
-
   const cells = sorted.map(pickerCell);
 
   const body = cells.length
     ? itemGrid(cells, { cols: 8 })
-    : emptyState('검색 결과가 없습니다', { hint: '이름 일부만 입력해도 됩니다' });
+    : emptyState(
+        q ? '검색 결과가 없습니다' : `${PICK_TAB_KO[st.pickTab]}(으)로 넣을 것이 없습니다`,
+        { hint: q ? '이름 일부만 입력해도 됩니다' : '다른 분류를 눌러 보세요' },
+      );
 
-  // 규칙은 부딪히기 전에 말한다. 부딪힌 뒤에만 알려 주면 그건 함정이다
+  const lockedCount = list.filter((v) => isGearEquipped(v.instance.uid)).length;
   const lockedNote =
     lockedCount > 0
       ? `<p class="u-fs-3 u-ink-3" style="margin-top:var(--s-2)">
-          착(着) 표시 ${lockedCount}개는 착용 중이라 넣을 수 없습니다 — 인벤토리(I)에서 해제하세요
+          착(着) ${lockedCount}개는 착용 중 — 누르면 해제되며 화로에 오릅니다
         </p>`
       : '';
 
   return section(
     '인벤토리 — 칸을 누르면 대장간에 들어갑니다',
-    `${searchBar('forge-search', '이름으로 찾기', {
+    `<div class="forge-tabs" role="tablist">${tabs}</div>
+    ${searchBar('forge-search', '이름으로 찾기', {
       value: st.query,
       countLabel: `${list.length} / ${INVENTORY_SIZE}`,
     })}
@@ -1505,6 +1536,13 @@ function onClick(ev: Event): void {
     case 'forge':
       void doForge();
       break;
+    case 'pick-tab': {
+      const t = act.dataset.key as PickTab | undefined;
+      if (!t) return;
+      st.pickTab = t;
+      render();
+      return;
+    }
     case 'clear':
       st.slots = emptySlots();
       st.mutate = null;
@@ -1519,6 +1557,7 @@ function onClick(ev: Event): void {
       st.result = null;
       st.phase = 'materials';
       st.query = '';
+      st.pickTab = 'all';
       // ★ 슬롯을 반드시 비운다. 소모된 아이템이 슬롯에 남은 채 재벼리기가 가능하면
       //   보유 0개인 재료로 무한 생산이 된다 (리뷰 적발 — critical).
       st.slots = emptySlots();

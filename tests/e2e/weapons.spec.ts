@@ -219,3 +219,70 @@ test('[S1] 상점 — 보석으로 주문서를 사고 서버 잔액이 실제�
   expect(after.scrolls.protect, '샀는데 주문서가 안 늘었다').toBe(before.scrolls.protect + 1);
   expect(after.gems, '샀는데 보석이 안 줄었다').toBe(before.gems - 250);
 });
+
+test('[F1] 대장간 픽커 분류 탭 — 부위별로 골라 담는다 (260807)', async ({ page }) => {
+  await enterGame(page, '분류탭');
+  await page.keyboard.press('f');
+  await page.waitForTimeout(1200);
+
+  const tabs = await page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>('[data-act="pick-tab"]')].map(
+      (t) => t.dataset.key ?? '',
+    ),
+  );
+  console.log('픽커 탭:', JSON.stringify(tabs));
+  expect(tabs, '부위별 분류 탭이 없다').toEqual([
+    'all',
+    'weapon',
+    'helm',
+    'chest',
+    'legs',
+    'material',
+  ]);
+
+  // 무기 탭 — 시작 장비(녹슨 훈련검)가 보여야 한다
+  await page.evaluate(() =>
+    document.querySelector<HTMLElement>('[data-act="pick-tab"][data-key="weapon"]')?.click(),
+  );
+  await page.waitForTimeout(500);
+  const onWeapon = await page.evaluate(
+    () => document.querySelectorAll('#forge-picker .cell[data-uid]').length,
+  );
+  expect(onWeapon, '무기 탭인데 무기가 안 보인다').toBeGreaterThan(0);
+
+  // 투구 탭 — 아직 없으므로 빈 안내가 떠야 한다 (빈 그리드가 아니라 말이 있어야 한다)
+  await page.evaluate(() =>
+    document.querySelector<HTMLElement>('[data-act="pick-tab"][data-key="helm"]')?.click(),
+  );
+  await page.waitForTimeout(500);
+  const helm = await page.evaluate(() => ({
+    cells: document.querySelectorAll('#forge-picker .cell[data-uid]').length,
+    text: document.getElementById('forge-picker')?.textContent ?? '',
+  }));
+  expect(helm.cells, '투구가 없는데 뭔가 보인다').toBe(0);
+  expect(helm.text, '빈 분류인데 안내가 없다').toContain('투구');
+});
+
+test('[F2] 인벤 상세의 [그 밖에] 에는 분해만 남는다 (260807)', async ({ page }) => {
+  await enterGame(page, '분해만');
+  await page.keyboard.press('i');
+  await page.waitForTimeout(1200);
+  await page.evaluate(() => {
+    document.querySelector<HTMLElement>('.cell[data-uid]')?.click();
+  });
+  await page.waitForTimeout(400);
+  await page.evaluate(() => {
+    const d = document.querySelector<HTMLDetailsElement>('#inv-detail details');
+    if (d) d.open = true;
+    d?.dispatchEvent(new Event('toggle'));
+  });
+  await page.waitForTimeout(400);
+
+  const acts = await page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>('#inv-detail [data-act]')].map(
+      (b) => b.dataset.act ?? '',
+    ),
+  );
+  console.log('상세 액션:', JSON.stringify(acts));
+  expect(acts, '대장간에 넣기가 아직 남아 있다').not.toContain('forge');
+});

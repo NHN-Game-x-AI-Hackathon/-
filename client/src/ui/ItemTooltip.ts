@@ -17,7 +17,9 @@ import { type ItemView, button, emptyState, itemTooltip } from './components';
 //
 // 하드룰: 한 화면 버튼 ≤3 · 결정 1개.
 // 아이템을 골랐을 때 사람이 내리는 결정은 "입을까 말까" 하나다.
-// [대장간에 넣기]·[분해]는 그 결정을 흐리므로 접어 둔다 (칸 두 번 = 대장간은 그대로).
+// [분해]는 그 결정을 흐리므로 접어 둔다.
+// ⚠ [대장간에 넣기]는 260807 에 없앴다 — 대장간 UI 가 스스로 부위별로 골라 담게 됐고,
+//   인벤에서 밀어 넣는 경로는 화면을 두 번 왕복시키기만 했다.
 // ============================================================================
 
 export type ItemAction = 'equip' | 'unequip' | 'forge' | 'dismantle';
@@ -42,7 +44,7 @@ export function primaryAction(item: ItemView, equipped: boolean): ItemAction | n
 }
 
 export function secondaryActions(): ItemAction[] {
-  return ['forge', 'dismantle'];
+  return ['dismantle'];
 }
 
 export function actionRow(item: ItemView, actions: ItemAction[]): string {

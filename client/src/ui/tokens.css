@@ -279,6 +279,16 @@ body.stage-dock #ui-overlay .panel {
   max-height: none;
   min-height: 100%;
   box-shadow: none;
+  /* ★ .panel--duo 는 1020px 를 요구한다 — 도크(≈430px) 안에서 그대로 두면
+     오른쪽 절반(대장간 인벤 픽커)이 통째로 화면 밖으로 나간다.
+     "대장간에 아이템이 안 뜬다"의 진짜 원인이었다. 도크에서는 폭을 뺏는다. */
+  width: 100%;
+  max-width: 100%;
+}
+/* 좌우 분할은 넓은 화면(로비 오버레이)의 사치다. 도크에서는 세로로 쌓는다 */
+body.stage-dock #ui-overlay .forge-duo {
+  grid-template-columns: 1fr;
+  gap: var(--s-4);
 }
 /* 도크 폭(최소 340px)에 8열이 통째로 들어가야 한다 — 좌우 스크롤은 금지다.
    38px × 8 + 4px × 7 = 332px. 잘리면 인벤이 아니라 퍼즐이 된다. */
@@ -1462,6 +1472,42 @@ textarea {
     animation: none;
     box-shadow: var(--sh-ember);
   }
+}
+
+/* ── 대장간 픽커 분류 탭 (260807) ── */
+.forge-tabs {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  margin-bottom: var(--s-2);
+}
+.forge-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: var(--r-3);
+  cursor: pointer;
+  font-size: var(--fs-2);
+  color: var(--ink-3);
+  box-shadow: inset 0 0 0 1px var(--line);
+  transition: color var(--t-1) var(--e-out), box-shadow var(--t-1) var(--e-out);
+}
+.forge-tab:hover {
+  color: var(--ink);
+}
+.forge-tab.is-on {
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--brass);
+  background: var(--raised-hi);
+}
+.forge-tab__n {
+  font-family: var(--font-num);
+  font-size: var(--fs-1);
+  color: var(--ink-3);
+}
+.forge-tab.is-on .forge-tab__n {
+  color: var(--brass-hi);
 }
 
 /* ── 조합 결과 스프라이트 ──
