@@ -21,7 +21,13 @@
 | `GET`  | `/api/forge/usage` | LLM 토큰 사용량·캐시 적중률 (제출 문서 재료) | P2 ✅ 구현됨 |
 | `GET`  | `/api/droppool` | 글로벌 드랍 풀 샘플링 | P1 |
 | `GET`  | `/api/archetype/:id` | 원형 상세 (툴팁·도감) | P3 |
-| `POST` | `/api/run/complete` | 에피소드 종료 정산 | P3 |
+| `POST` | `/api/run/complete` | 에피소드 종료 정산 (+ 클리어 보석 지급) | P3 ✅ 구현됨 |
+| `GET`  | **`/api/shop`** 🆕 | 상품표 — 값은 서버가 정한다 | P3 ✅ 구현됨 |
+| `POST` | **`/api/shop/buy`** 🆕 | 구매. `{item, count}` → 잔액 차감 + 갱신된 프로필. **잔액 확인과 차감을 한 UPDATE 로** 묶어 동시 요청에도 음수가 안 난다 | P3 ✅ 구현됨 |
+| `GET`  | **`/api/party/stream`** 🆕 | 협동 SSE. `?token=` (EventSource 는 헤더를 못 붙인다). `X-Accel-Buffering: no` · 25초 ping | P3 ✅ 구현됨 |
+| `POST` | **`/api/party/queue`** 🆕 | 매칭 큐. `{role: hero\|smith, episodeId, difficulty}` → `queued` 또는 즉시 `matched` | P3 ✅ 구현됨 |
+| `DELETE` | **`/api/party/queue`** 🆕 | 큐 취소 | P3 ✅ 구현됨 |
+| `POST` | **`/api/party/event`** 🆕 | 파티 이벤트 중계 — `chat`·`drop`·`equip`·`signal`(WebRTC)·`smith-view`·`leave`. 서버는 **우체부**다(판정하지 않는다) | P3 ✅ 구현됨 |
 | `GET`  | `/health` | 헬스체크 (⚠ nginx 는 `/api/` 만 프록시 — 외부에선 SPA 가 나온다) | 운영 |
 
 > 🔶 **preview 요청/응답** — 요청 본문은 `ForgeRequest` 와 동일(슬롯·주문서·forgeCount).
@@ -345,3 +351,39 @@
 | 날짜 | 변경 | 사유 |
 |---|---|---|
 | 07-31 | 최초 작성 | GDD v0.2 기준 |
+
+
+---
+
+## 12. 협동 모드 (260806~07) 🆕
+
+**서버는 심판이 아니라 우체부다.** 전투·인벤·조합 판정은 전부 클라이언트에 남는다
+(개발문서/01 §원칙 2). 서버가 하는 일은 셋뿐이다.
+
+1. 반대 역할끼리 짝짓기 (`/api/party/queue`)
+2. 상대 이벤트 전달 (`/api/party/stream` SSE + `/api/party/event`)
+3. 연결이 끊기면 상대에게 알리기 (`partner-left`)
+
+파티 상태는 **전부 메모리**다. 서버를 재시작하면 파티가 사라지지만 게임 진행은
+클라이언트 권위라 계속되고, 클라는 `partner-left` 를 받아 1인 모드로 전환한다.
+
+### 서버를 거치지 않는 것
+
+| | 경로 |
+|---|---|
+| 용사의 게임 화면 (대장장이 관전) | **WebRTC P2P** — 캔버스 `captureStream(15fps)` |
+| 보이스 | **WebRTC P2P** (기본 꺼짐) |
+| 시그널링(SDP·ICE) | 위 SSE 릴레이 (`type: signal`) |
+
+관전이 붙어도 서버 CPU·대역폭이 늘지 않는 이유다. NAT 로 P2P 가 막히면
+화면 공유만 실패하고 채팅·아이템 전달은 계속된다.
+
+### 역할 권한
+
+| | 용사 | 대장장이 |
+|---|---|---|
+| 인게임 조작 | ✅ | ❌ (관전) |
+| 대장간·인벤 | ❌ (미러만 — 상대가 뭘 벼리는지 실시간 표시) | ✅ |
+| 아이템 흐름 | 주우면 자동 전송 (`drop`) | 벼려서 원격 장착 (`equip`) |
+
+한쪽이 나가면 남은 쪽은 **1인 모드로 자동 전환**된다 — 용사는 F 가 풀려 직접 벼릴 수 있다.
