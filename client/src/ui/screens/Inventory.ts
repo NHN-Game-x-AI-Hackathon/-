@@ -1058,6 +1058,12 @@ export function openInventory(opts: InventoryOpts = {}): void {
     'keydown',
     (ev) => {
       if (ev.key !== 'Enter' && ev.key !== ' ') return;
+      // ⚠ 인게임 도크에서 스페이스는 점프다 — 여기서 가로채면 안 된다.
+      //   Phaser KeyboardManager 는 defaultPrevented 인 keydown 을 통째로 버린다
+      //   (onKeyDown 첫 줄). 그래서 preventDefault 한 번이면 점프가 죽는다.
+      //   탭을 한 번 누르면 refresh 가 포커스를 탭에 돌려주므로(아래 tabBarNode)
+      //   그 뒤로는 스페이스가 영영 안 먹혔다. 활성화는 Enter 로만 한다.
+      if (ev.key === ' ' && document.body.classList.contains('stage-dock')) return;
       const target = ev.target;
       if (!(target instanceof Element)) return;
 
