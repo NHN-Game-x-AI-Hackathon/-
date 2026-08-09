@@ -444,6 +444,12 @@ export class StageScene extends Phaser.Scene {
   private fx!: Effects;
   private keys!: Keys;
   private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
+  private mobileLeft = false;
+  private mobileRight = false;
+  private mobileAttack = false;
+  private mobileJumpQueued = false;
+  private mobileDashQueued = false;
+  private mobileControlCleanup: (() => void) | null = null;
   private gateG!: Phaser.GameObjects.Graphics;
   private gateLabel!: Phaser.GameObjects.Text;
   private drops!: Phaser.Physics.Arcade.Group;
@@ -834,11 +840,13 @@ export class StageScene extends Phaser.Scene {
     kb?.on('keydown-F', () => this.showDock('forge'));
     // ESC 는 바로 나가지 않는다 — 설정 메뉴(이어하기/설정/끝내기)
     kb?.on('keydown-ESC', () => this.toggleMenu());
+    this.bindMobileControls();
 
     // 도크 (4:2). 1인 모드는 닫힌 채 시작(예전처럼) — I/F 로 열고 닫는다.
     // 협동 용사는 상시 — 대장장이와 같은 화면 구성을 유지해야 한다.
     this.dockOpen = false;
     document.body.classList.remove('stage-dock');
+    document.body.classList.toggle('stage-coop', this.coopPartner !== null);
     if (this.coopPartner !== null) this.showDock('inv');
 
     // 도크의 버튼·칸을 누른 뒤 포커스가 남으면 스페이스(점프)가 그 버튼을 또 누른다 —
@@ -886,6 +894,11 @@ export class StageScene extends Phaser.Scene {
       kb?.off('keydown-I');
       kb?.off('keydown-F');
       kb?.off('keydown-ESC');
+      this.mobileControlCleanup?.();
+      this.mobileControlCleanup = null;
+      document.body.classList.remove('stage-play');
+      document.body.classList.remove('stage-menu');
+      document.body.classList.remove('stage-coop');
       this.offEquipment?.();
       this.offEquipment = null;
       // ⚠ 스테이지 넘김(restart)도 SHUTDOWN 을 지난다 — 파티 연결은 끊지 않는다.
@@ -906,6 +919,69 @@ export class StageScene extends Phaser.Scene {
       overlay.close();
       hud.unmount();
     });
+  }
+
+  private bindMobileControls(): void {
+    this.mobileControlCleanup?.();
+    document.body.classList.add('stage-play');
+    const root = document.getElementById('mobile-controls');
+    if (!root) return;
+
+    const cleanups: Array<() => void> = [];
+    const resetHeld = (): void => {
+      this.mobileLeft = false;
+      this.mobileRight = false;
+      this.mobileAttack = false;
+      for (const el of root.querySelectorAll('.is-pressed')) el.classList.remove('is-pressed');
+    };
+
+    for (const button of root.querySelectorAll<HTMLButtonElement>('[data-mobile]')) {
+      const action = button.dataset.mobile;
+      const down = (ev: PointerEvent): void => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        button.classList.add('is-pressed');
+        button.setPointerCapture(ev.pointerId);
+        if (action === 'left') this.mobileLeft = true;
+        else if (action === 'right') this.mobileRight = true;
+        else if (action === 'attack') this.mobileAttack = true;
+        else if (action === 'jump') this.mobileJumpQueued = true;
+        else if (action === 'dash') this.mobileDashQueued = true;
+        else if (action === 'pause') {
+          resetHeld();
+          this.toggleMenu();
+        } else if (action === 'inventory') {
+          resetHeld();
+          this.showDock('inv');
+        } else if (action === 'forge') {
+          resetHeld();
+          this.showDock('forge');
+        }
+      };
+      const up = (ev: PointerEvent): void => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        button.classList.remove('is-pressed');
+        if (action === 'left') this.mobileLeft = false;
+        else if (action === 'right') this.mobileRight = false;
+        else if (action === 'attack') this.mobileAttack = false;
+      };
+      button.addEventListener('pointerdown', down);
+      button.addEventListener('pointerup', up);
+      button.addEventListener('pointercancel', up);
+      cleanups.push(() => {
+        button.removeEventListener('pointerdown', down);
+        button.removeEventListener('pointerup', up);
+        button.removeEventListener('pointercancel', up);
+      });
+    }
+
+    this.mobileControlCleanup = () => {
+      resetHeld();
+      this.mobileJumpQueued = false;
+      this.mobileDashQueued = false;
+      for (const cleanup of cleanups) cleanup();
+    };
   }
 
   /** 협동 이벤트 — 장비 수신·상대 이탈 */
@@ -932,6 +1008,7 @@ export class StageScene extends Phaser.Scene {
     } else if (ev.type === 'partner-left') {
       // 협동 중 상대가 나가면 1인 모드로 전환된다 (기획 §7)
       this.coopPartner = null;
+      document.body.classList.remove('stage-coop');
       this.smithView = null;
       unmountChat();
       partyClient.disconnect();
@@ -1090,6 +1167,7 @@ export class StageScene extends Phaser.Scene {
       return;
     }
     this.menuOpen = true;
+    document.body.classList.add('stage-menu');
     this.physics.pause();
     this.drawMenu('main');
   }
@@ -1099,6 +1177,7 @@ export class StageScene extends Phaser.Scene {
     this.menuObjects = [];
     if (this.menuOpen && this.mode === 'play') this.physics.resume();
     this.menuOpen = false;
+    document.body.classList.remove('stage-menu');
   }
 
   private quitToLobby(): void {
@@ -2000,8 +2079,8 @@ export class StageScene extends Phaser.Scene {
       }
     }
 
-    const left = this.cursors.left.isDown || this.keys.A.isDown;
-    const right = this.cursors.right.isDown || this.keys.D.isDown;
+    const left = this.cursors.left.isDown || this.keys.A.isDown || this.mobileLeft;
+    const right = this.cursors.right.isDown || this.keys.D.isDown || this.mobileRight;
     const speed =
       MOVE_SPEED_PX *
       (1 + this.stats.move / 100) *
@@ -2022,7 +2101,9 @@ export class StageScene extends Phaser.Scene {
     const jump =
       Phaser.Input.Keyboard.JustDown(this.cursors.up) ||
       Phaser.Input.Keyboard.JustDown(this.keys.W) ||
-      Phaser.Input.Keyboard.JustDown(this.keys.SPACE);
+      Phaser.Input.Keyboard.JustDown(this.keys.SPACE) ||
+      this.mobileJumpQueued;
+    this.mobileJumpQueued = false;
 
     if (onGround) this.airJumps = this.airJumpsMax;
     if (jump) {
@@ -2046,7 +2127,9 @@ export class StageScene extends Phaser.Scene {
 
     const wantDash =
       Phaser.Input.Keyboard.JustDown(this.keys.K) ||
-      Phaser.Input.Keyboard.JustDown(this.keys.SHIFT);
+      Phaser.Input.Keyboard.JustDown(this.keys.SHIFT) ||
+      this.mobileDashQueued;
+    this.mobileDashQueued = false;
     if (wantDash && time >= this.dashReadyAt) this.startDash(time);
 
     // 진행 방향을 조금 더 보여준다 — 앞에서 오는 몹을 늦게 보면 예고가 무의미해진다
@@ -2109,6 +2192,7 @@ export class StageScene extends Phaser.Scene {
     // 씬은 "때리고 싶다"만 전달하면 된다
     const pressed =
       this.keys.J.isDown ||
+      this.mobileAttack ||
       (this.input.activePointer.isDown && this.input.activePointer.leftButtonDown());
     if (!pressed || this.dashing) return;
     const fired = this.attack.tryAttack(

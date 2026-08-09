@@ -206,6 +206,80 @@
   }
 }
 
+/* ── 모바일 가상 조작계 ─────────────────────────── */
+#mobile-controls {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--z-panel) - 1);
+  pointer-events: none;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.mobile-pad {
+  position: absolute;
+  display: flex;
+  gap: 10px;
+  pointer-events: auto;
+}
+.mobile-pad button {
+  min-width: 58px;
+  min-height: 58px;
+  padding: 8px 12px;
+  border: 1px solid rgba(240, 200, 106, 0.55);
+  border-radius: 50%;
+  color: #f4ead7;
+  background: rgba(20, 16, 12, 0.72);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.05), 0 5px 18px rgba(0, 0, 0, 0.35);
+  font: 700 14px / 1 var(--font);
+  touch-action: none;
+}
+.mobile-pad button.is-pressed {
+  color: #17100a;
+  background: rgba(240, 200, 106, 0.92);
+  transform: scale(0.94);
+}
+.mobile-pad--move {
+  left: max(14px, env(safe-area-inset-left));
+  bottom: max(18px, env(safe-area-inset-bottom));
+}
+.mobile-pad--action {
+  right: max(14px, env(safe-area-inset-right));
+  bottom: max(18px, env(safe-area-inset-bottom));
+  align-items: flex-end;
+}
+.mobile-pad--action button[data-mobile="attack"] {
+  min-width: 72px;
+  min-height: 72px;
+  border-color: rgba(255, 119, 65, 0.8);
+}
+.mobile-pad--menu {
+  top: max(76px, calc(env(safe-area-inset-top) + 12px));
+  right: max(14px, env(safe-area-inset-right));
+}
+.mobile-pad--menu button {
+  min-width: 52px;
+  min-height: 42px;
+  border-radius: 10px;
+}
+body.stage-menu #mobile-controls .mobile-pad--move,
+body.stage-menu #mobile-controls .mobile-pad--action,
+body.stage-menu #mobile-controls .mobile-pad--menu button:not([data-mobile="pause"]) {
+  display: none;
+}
+
+@media (hover: none) and (orientation: portrait) {
+  .mobile-pad button {
+    min-width: 52px;
+    min-height: 52px;
+  }
+  .mobile-pad--action,
+  .mobile-pad--move {
+    bottom: max(12px, env(safe-area-inset-bottom));
+  }
+}
+
 /* ============================================================================
    1. 기본 요소
    ========================================================================= */
@@ -2278,5 +2352,93 @@ textarea {
   }
   75% {
     transform: translateX(3px);
+  }
+}
+
+/* stage-dock의 기존 4:2 레이아웃보다 뒤에서 적용되는 fixed 패널 최종값 */
+body.stage-dock #app {
+  display: block;
+}
+body.stage-dock #game-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+body.stage-dock #ui-overlay {
+  position: fixed;
+  inset: 0 0 0 auto;
+  width: min(560px, 44vw);
+  min-width: 360px;
+  max-width: none;
+  height: 100dvh;
+  z-index: calc(var(--z-panel) + 10);
+  border-left: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: -24px 0 52px rgba(0, 0, 0, 0.62);
+}
+body.stage-dock #hud-layer {
+  right: 0;
+}
+
+@media (hover: none), (pointer: coarse) {
+  body.stage-play #mobile-controls {
+    display: block;
+  }
+  body.stage-dock #mobile-controls,
+  #rotate-hint {
+    display: none;
+  }
+  body.stage-dock #ui-overlay {
+    inset: max(6px, env(safe-area-inset-top)) max(6px, env(safe-area-inset-right))
+      max(6px, env(safe-area-inset-bottom)) auto;
+    width: min(92vw, 560px);
+    min-width: 0;
+    height: auto;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 12px;
+  }
+
+  /* 협동 용사는 상시 도크를 유지하므로 게임 쪽 조작 영역을 따로 확보한다. */
+  body.stage-coop.stage-dock #mobile-controls {
+    display: block;
+  }
+  body.stage-coop.stage-dock #ui-overlay {
+    width: clamp(340px, 44vw, 560px);
+  }
+  body.stage-coop.stage-dock #mobile-controls .mobile-pad--action {
+    right: calc(clamp(340px, 44vw, 560px) + max(10px, env(safe-area-inset-right)));
+    flex-direction: column;
+  }
+  body.stage-coop.stage-dock #mobile-controls .mobile-pad--menu {
+    right: calc(clamp(340px, 44vw, 560px) + max(10px, env(safe-area-inset-right)));
+  }
+  body.stage-coop.stage-dock
+    #mobile-controls
+    .mobile-pad--menu
+    button:not([data-mobile='pause']) {
+    display: none;
+  }
+}
+
+@media (hover: none) and (orientation: portrait) {
+  body.stage-dock #ui-overlay {
+    inset: max(6px, env(safe-area-inset-top)) 6px max(6px, env(safe-area-inset-bottom));
+    width: auto;
+  }
+
+  body.stage-coop.stage-dock #ui-overlay {
+    inset: max(6px, env(safe-area-inset-top)) 6px 46vh;
+    width: auto;
+  }
+  body.stage-coop.stage-dock #mobile-controls {
+    z-index: calc(var(--z-panel) + 11);
+  }
+  body.stage-coop.stage-dock #mobile-controls .mobile-pad--action {
+    right: max(14px, env(safe-area-inset-right));
+    flex-direction: row;
+  }
+  body.stage-coop.stage-dock #mobile-controls .mobile-pad--menu {
+    top: 56vh;
+    right: max(14px, env(safe-area-inset-right));
   }
 }

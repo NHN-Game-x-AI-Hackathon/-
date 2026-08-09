@@ -10,7 +10,11 @@ import { skipIntroIfShown } from './helpers';
 test('[C1] 협동 — 매칭·역할 분리·채팅·이탈 시 1인 전환', async ({ browser }) => {
   test.setTimeout(90_000);
 
-  const ctxHero = await browser.newContext();
+  const ctxHero = await browser.newContext({
+    viewport: { width: 844, height: 390 },
+    hasTouch: true,
+    isMobile: true,
+  });
   const ctxSmith = await browser.newContext();
   const hero = await ctxHero.newPage();
   const smith = await ctxSmith.newPage();
@@ -36,6 +40,27 @@ test('[C1] 협동 — 매칭·역할 분리·채팅·이탈 시 1인 전환', as
   await hero.waitForSelector('#coop-chat', { timeout: 15_000 });
   await smith.waitForSelector('#coop-chat', { timeout: 15_000 });
   await smith.waitForSelector('#forge-root', { timeout: 10_000 });
+
+  // 모바일 협동에서도 상시 도크 왼쪽에 이동·전투 조작 영역이 남아야 한다.
+  await expect(hero.locator('body')).toHaveClass(/stage-coop/);
+  await expect(hero.locator('.mobile-pad--move')).toBeVisible();
+  await expect(hero.locator('.mobile-pad--action')).toBeVisible();
+  const controlLayout = await hero.evaluate(() => {
+    const dock = document.getElementById('ui-overlay')?.getBoundingClientRect();
+    const move = document.querySelector('.mobile-pad--move')?.getBoundingClientRect();
+    const action = document.querySelector('.mobile-pad--action')?.getBoundingClientRect();
+    return {
+      dockLeft: dock?.left ?? 0,
+      moveRight: move?.right ?? Number.POSITIVE_INFINITY,
+      actionRight: action?.right ?? Number.POSITIVE_INFINITY,
+    };
+  });
+  expect(controlLayout.moveRight, '이동 패드가 협동 도크와 겹친다').toBeLessThan(
+    controlLayout.dockLeft,
+  );
+  expect(controlLayout.actionRight, '전투 패드가 협동 도크와 겹친다').toBeLessThanOrEqual(
+    controlLayout.dockLeft,
+  );
 
   // ★ 아이템 공유 — 용사의 시작 장비가 매칭 직후 대장장이의 픽커에 보여야 한다
   await expect(smith.locator('#forge-root')).toContainText('녹슨 훈련검', { timeout: 8000 });
