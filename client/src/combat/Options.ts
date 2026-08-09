@@ -105,7 +105,7 @@ export class OptionRuntime {
 
   /**
    * 트리거를 흘려보내고 일어나야 할 일을 모은다.
-   * @param now scene.time.now
+   * @param now combatNow(scene) — 실제로 멈추는 전투 시계
    */
   fire(now: number, ctx: TriggerContext): OptionOutcome {
     const out = empty();

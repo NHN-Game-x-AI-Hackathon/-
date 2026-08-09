@@ -19,6 +19,7 @@ import {
 } from '@shared/constants';
 import type { Difficulty } from '@shared/types';
 import Phaser from 'phaser';
+import { combatNow } from '../combat/clock';
 import { ARCHER_AIM_LEN, MOB_SPEC, Mob, type MobKind, type MobWorld } from './Mob';
 
 /** 1회차 기준 배치. 회차 스케일링은 stageScale(visit).mobCount 로 곱한다 */
@@ -317,6 +318,7 @@ export class MobSpawner implements MobWorld {
         continue;
       }
       if (!mob.active) continue;
+      this.keepAboveGround(mob);
       mob.think(time, player);
       mob.drawTelegraph(this.gfx, time);
       this.contactCheck(mob, player, time);
@@ -329,6 +331,22 @@ export class MobSpawner implements MobWorld {
       this.clearedNotified = true;
       this.scene.events.emit('stage-cleared');
     }
+  }
+
+  /**
+   * 빠르고 큰 몹이 Arcade 충돌 분리 한계를 넘어 지면 안으로 누적되는 것을 막는다.
+   * 바디의 발이 지면보다 아래인 경우에만 침투한 픽셀만큼 정확히 되돌린다.
+   *
+   * ⚠ body.reset() 은 내부에서 stop() 을 불러 X 속도까지 0으로 만든다 —
+   * 돌진 중 한 프레임 지면에 박히면 mode 는 'dash' 인데 속도만 꺼진 채 굳는다.
+   * Y 좌표만 옮기고 바디를 다시 읽는다.
+   */
+  private keepAboveGround(mob: Mob): void {
+    const body = mob.body as Phaser.Physics.Arcade.Body | null;
+    if (!body || body.bottom <= this.groundTop) return;
+    mob.y -= body.bottom - this.groundTop;
+    body.updateFromGameObject();
+    if (body.velocity.y > 0) body.setVelocityY(0);
   }
 
   private releasePending(player: Phaser.Physics.Arcade.Sprite): void {
@@ -448,12 +466,12 @@ export class MobSpawner implements MobWorld {
     // 수명 = 조준선 길이 ÷ 속도 — 예고선 끝에서 볼트도 끝난다 (선 = 실사거리)
     const speed = Math.hypot(vx, vy) || 1;
     const rangeMs = (ARCHER_AIM_LEN / speed) * 1000;
-    bolt.setData('until', this.scene.time.now + Math.min(BOLT_LIFE_MS, rangeMs));
+    bolt.setData('until', combatNow(this.scene) + Math.min(BOLT_LIFE_MS, rangeMs));
     bolt.setRotation(Math.atan2(vy, vx));
   }
 
   addHazard(x: number, y: number, radius: number, damage: number, durationMs: number): void {
-    const now = this.scene.time.now;
+    const now = combatNow(this.scene);
     this.hazards.push({
       x,
       y: Math.min(y + 8, this.groundTop),
@@ -465,7 +483,7 @@ export class MobSpawner implements MobWorld {
   }
 
   hitPlayer(amount: number, sourceX: number, kind: MobKind): void {
-    this.hitPlayerAt(amount, sourceX, kind, this.scene.time.now);
+    this.hitPlayerAt(amount, sourceX, kind, combatNow(this.scene));
   }
 
   burst(x: number, y: number, radius: number, kind: MobKind): void {

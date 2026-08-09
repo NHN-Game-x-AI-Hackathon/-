@@ -55,6 +55,7 @@ import {
   type TriggerContext,
   collectOptions,
 } from '../combat/Options';
+import { combatNow, freezeCombatClock, unfreezeCombatClock } from '../combat/clock';
 import type { Mob, MobKind } from '../entities/Mob';
 import {
   BOSS_STAGE_NO,
@@ -412,6 +413,8 @@ export class StageScene extends Phaser.Scene {
   private dockOpen = false;
   /** ESC 설정 메뉴 */
   private menuOpen = false;
+  /** ESC 메뉴 또는 구역 정리로 런 제한 시간이 멈추기 시작한 실제 시각 */
+  private runTimerPausedAt = 0;
   private menuObjects: Phaser.GameObjects.GameObject[] = [];
   private offPartyStage: (() => void) | null = null;
   private dockBlur: ((e: Event) => void) | null = null;
@@ -489,6 +492,7 @@ export class StageScene extends Phaser.Scene {
 
     this.forgePrompt = null;
     this.mode = 'play';
+    this.runTimerPausedAt = 0;
     this.gateOpen = false;
     this.gateUsed = false;
     this.dashing = false;
@@ -764,7 +768,7 @@ export class StageScene extends Phaser.Scene {
 
     // ★ 장비 옵션 발동 — 이 세 줄이 "AI가 붙인 효과"를 실재하게 만든다
     const at = { x: info.x, y: info.y };
-    const now = this.time.now;
+    const now = combatNow(this);
     this.applyOutcome(this.opts.fire(now, this.triggerCtx('on_hit', info.damage, info.isCrit)), at);
     if (info.isCrit) {
       this.applyOutcome(this.opts.fire(now, this.triggerCtx('on_crit', info.damage, true)), at);
@@ -810,6 +814,7 @@ export class StageScene extends Phaser.Scene {
       this.finish('complete');
       return;
     }
+    this.pauseRunTimer();
     // 구역을 정리하면 체력을 조금 돌려준다 — 다음 구역으로 가는 판단이 쉬워야 한다
     this.hp = Math.min(this.hpMax, this.hp + Math.round(this.hpMax * 0.25));
     hud.setHp(this.hp);
@@ -891,6 +896,8 @@ export class StageScene extends Phaser.Scene {
       this.events.off('mob-burst', this.onMobBurst);
       this.events.off('mob-summoned', this.onMobSummoned);
       this.events.off('stage-cleared', this.onCleared);
+      // 전투 시계는 모듈 전역이다 — 메뉴가 열린 채 씬이 내려가면 영영 멈춘 채로 남는다
+      unfreezeCombatClock(this);
       kb?.off('keydown-I');
       kb?.off('keydown-F');
       kb?.off('keydown-ESC');
@@ -1169,15 +1176,36 @@ export class StageScene extends Phaser.Scene {
     this.menuOpen = true;
     document.body.classList.add('stage-menu');
     this.physics.pause();
+    this.time.paused = true; // delayedCall 등 타이머 이벤트만 멈춘다
+    freezeCombatClock(this); // 절대 시각(stateUntil·쿨다운)을 실제로 멈추는 건 이쪽
+    this.pauseRunTimer();
     this.drawMenu('main');
   }
 
   private closeMenu(): void {
     for (const o of this.menuObjects) o.destroy();
     this.menuObjects = [];
-    if (this.menuOpen && this.mode === 'play') this.physics.resume();
+    if (this.menuOpen && this.mode === 'play') {
+      this.physics.resume();
+      this.time.paused = false;
+      unfreezeCombatClock(this);
+      // 구역 정리 후에는 ESC 메뉴만 닫아도 시간이 재개되면 안 된다.
+      if (!this.gateOpen) this.resumeRunTimer();
+    }
     this.menuOpen = false;
     document.body.classList.remove('stage-menu');
+  }
+
+  private pauseRunTimer(): void {
+    if (this.runTimerPausedAt === 0) this.runTimerPausedAt = Date.now();
+    hud.stopSession();
+  }
+
+  private resumeRunTimer(): void {
+    if (this.runTimerPausedAt === 0) return;
+    this.runStartedAt += Math.max(0, Date.now() - this.runTimerPausedAt);
+    this.runTimerPausedAt = 0;
+    hud.startSession(SESSION_CAP_MS, Date.now() - this.runStartedAt);
   }
 
   private quitToLobby(): void {
@@ -1393,7 +1421,7 @@ export class StageScene extends Phaser.Scene {
 
   /** 옵션이 요청한 일을 실제로 일으킨다. 여기가 "효과가 있다"의 정의다 */
   private applyOutcome(o: ReturnType<OptionRuntime['fire']>, at: { x: number; y: number }): void {
-    const now = this.time.now;
+    const now = combatNow(this);
 
     if (o.bonusDamage >= 1) {
       const target = this.nearestMob(at.x, at.y, 70);
@@ -1792,7 +1820,7 @@ export class StageScene extends Phaser.Scene {
 
   private hurtPlayer(amount: number, sourceX: number): void {
     if (this.mode !== 'play') return;
-    const time = this.time.now;
+    const time = combatNow(this);
     if (time < this.invulnUntil) return;
 
     let dmg = Math.max(1, Math.round(amount * (100 / (100 + this.stats.def))));
@@ -1992,6 +2020,8 @@ export class StageScene extends Phaser.Scene {
       this.finish('complete');
       return;
     }
+    // 대장간을 둘러본 시간은 런 시간에서 빼고, 다음 구역부터 다시 흐르게 한다.
+    this.resumeRunTimer();
     this.scene.restart({ ...this.snapshot(), stageIndex: next });
   }
 
@@ -2001,7 +2031,13 @@ export class StageScene extends Phaser.Scene {
 
   // ── 프레임 ───────────────────────────────────
 
-  update(time: number, delta: number): void {
+  update(_time: number, delta: number): void {
+    // ⚠ scene.time.now(= update 의 time 인자)는 ESC 메뉴 동안에도 계속 흐른다.
+    // 멈춘 만큼을 빼 주는 combatNow 를 써야 재개 순간 예고·돌진·쿨다운이
+    // 한꺼번에 만료되지 않는다. 전투의 모든 절대 시각이 이 시계 하나를 공유한다.
+    const time = combatNow(this);
+    if (this.menuOpen) return;
+
     this.fx.update(time, delta);
     this.pinCornerHint();
     this.pinVignette();
@@ -2022,9 +2058,6 @@ export class StageScene extends Phaser.Scene {
       kb.enabled = !typing;
       if (typing) kb.resetKeys(); // 눌린 채 얼어붙은 키가 남지 않게
     }
-
-    // ESC 메뉴가 떠 있으면 세계가 멈춘다 — 입력도 투사체도 여기서 끊는다
-    if (this.menuOpen) return;
 
     if (this.mode !== 'play') {
       if (this.mode === 'dead' && Phaser.Input.Keyboard.JustDown(this.keys.R)) this.retry();
@@ -2204,7 +2237,7 @@ export class StageScene extends Phaser.Scene {
       this.stats.crit,
       this.stats.critDmg,
     );
-    if (fired) this.swingUntil = this.time.now + 220; // 공격 포즈 유지 시간
+    if (fired) this.swingUntil = combatNow(this) + 220; // 공격 포즈 유지 시간
   }
 
   /**

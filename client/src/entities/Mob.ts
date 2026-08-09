@@ -12,6 +12,7 @@
 import { BOSS_BASE_HP, TIER_COLOR } from '@shared/constants';
 import type { Tier } from '@shared/types';
 import Phaser from 'phaser';
+import { combatNow } from '../combat/clock';
 import { mobTextureKey } from '../render/MobComposer';
 
 export type MobKind =
@@ -317,7 +318,7 @@ export class Mob extends Phaser.Physics.Arcade.Sprite {
 
     if (!this.superArmor) {
       this.ab.setVelocityX(knockbackX);
-      this.staggerUntil = this.scene.time.now + STAGGER_MS;
+      this.staggerUntil = combatNow(this.scene) + STAGGER_MS;
       // 예열/시전은 경직으로 끊긴다 — 자폭체·소환사를 먼저 치는 판단에 보상을 준다
       if (this.mode === 'fuse' || this.mode === 'cast' || this.mode === 'aim') {
         this.mode = 'idle';
@@ -396,7 +397,7 @@ export class Mob extends Phaser.Physics.Arcade.Sprite {
 
   /** slow 옵션이 걸려 있으면 1 미만. 이동·돌진 속도에 곱한다 */
   private slowFactor(): number {
-    if (this.scene.time.now >= this.slowUntil) return 1;
+    if (combatNow(this.scene) >= this.slowUntil) return 1;
     return 1 - this.slowAmt;
   }
 
@@ -404,11 +405,11 @@ export class Mob extends Phaser.Physics.Arcade.Sprite {
   applySlow(amount: number, durationMs: number): void {
     if (this.mode === 'dead' || !this.active) return;
     const a = Phaser.Math.Clamp(amount, 0, 0.6);
-    if (a >= this.slowAmt || this.scene.time.now >= this.slowUntil) this.slowAmt = a;
-    this.slowUntil = Math.max(this.slowUntil, this.scene.time.now + durationMs);
+    if (a >= this.slowAmt || combatNow(this.scene) >= this.slowUntil) this.slowAmt = a;
+    this.slowUntil = Math.max(this.slowUntil, combatNow(this.scene) + durationMs);
     this.setTint(0x9fd6e8); // 얼어붙은 파란 기 — 걸렸다는 사실이 보여야 한다
     this.scene.time.delayedCall(durationMs, () => {
-      if (this.active && this.scene.time.now >= this.slowUntil) this.clearTint();
+      if (this.active && combatNow(this.scene) >= this.slowUntil) this.clearTint();
     });
   }
 

@@ -4,6 +4,7 @@ import type { WeaponClass } from '@shared/types';
 import Phaser from 'phaser';
 import type { Mob } from '../entities/Mob';
 import { type SectorSpec, SwingHitLog, sectorHitsCircle } from './HitBox';
+import { combatNow } from './clock';
 
 /**
  * 무기 공격 판정. 소유: 전투 트랙.
@@ -255,7 +256,7 @@ export class WeaponAttack extends Phaser.Events.EventEmitter {
     crit: number,
     critDmg: number,
   ): boolean {
-    const time = this.scene.time.now;
+    const time = combatNow(this.scene);
     if (time < this.nextReadyAt) return false;
 
     const steps = COMBO_PROFILE[this.weaponClass];
@@ -339,7 +340,7 @@ export class WeaponAttack extends Phaser.Events.EventEmitter {
   }
 
   get isAttacking(): boolean {
-    return this.scene.time.now < this.swingEndAt;
+    return combatNow(this.scene) < this.swingEndAt;
   }
 
   private resolve(swing: PendingSwing): void {
