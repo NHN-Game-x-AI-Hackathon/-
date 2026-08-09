@@ -18,6 +18,8 @@
     "check": "tsc --noEmit && biome check .",
     "fix": "biome check --write .",
     "test": "vitest run",
+    "test:unit": "vitest run tests/unit",
+    "test:integration": "vitest run tests/integration",
     "db:init": "tsx tools/seedDb.ts",
     "prebake": "tsx tools/prebake.ts",
     "llm:check": "tsx tools/llmCheck.ts",

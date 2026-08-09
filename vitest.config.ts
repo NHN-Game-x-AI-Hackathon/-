@@ -11,7 +11,7 @@ export default defineConfig({
     alias: { '@shared': resolve(import.meta.dirname, 'shared') },
   },
   test: {
-    include: ['tests/unit/**/*.test.ts'],
+    include: ['tests/unit/**/*.test.ts', 'tests/integration/**/*.test.ts'],
     environment: 'node',
   },
 });
