@@ -217,6 +217,15 @@ const st: State = {
 let root: HTMLElement | null = null;
 let bound = false;
 
+function unbind(): void {
+  if (root && bound) {
+    root.removeEventListener('click', onClick);
+    root.removeEventListener('input', onInput);
+  }
+  if (bound) document.removeEventListener('keydown', onKey);
+  bound = false;
+}
+
 // ── 계산 ──────────────────────────────────────
 
 function filledItems(): ItemView[] {
@@ -1692,6 +1701,9 @@ export function pushToForge(item: ItemView): boolean {
 }
 
 export function openForge(opts: ForgeScreenOpts = {}): void {
+  // F 토글이나 다른 화면 전환이 overlay.innerHTML만 비운 경우에도 이전 root와
+  // bound 상태가 남을 수 있다. 새 DOM을 만들기 전에 반드시 리스너 상태를 초기화한다.
+  unbind();
   const demoParam =
     typeof location !== 'undefined' && new URLSearchParams(location.search).get('demo') === '1';
 
@@ -1722,13 +1734,10 @@ export function openForge(opts: ForgeScreenOpts = {}): void {
   root = node?.querySelector<HTMLElement>('#forge-root') ?? null;
   if (!root) return;
 
-  if (!bound) {
-    // 위임이라 root 를 갈아끼워도 살아남는다
-    root.addEventListener('click', onClick);
-    root.addEventListener('input', onInput);
-    document.addEventListener('keydown', onKey);
-    bound = true;
-  }
+  root.addEventListener('click', onClick);
+  root.addEventListener('input', onInput);
+  document.addEventListener('keydown', onKey);
+  bound = true;
   render();
 }
 
@@ -1736,12 +1745,7 @@ export function closeForge(): void {
   st.seq += 1;
   if (st.raf) cancelAnimationFrame(st.raf);
   st.raf = 0;
-  if (root && bound) {
-    root.removeEventListener('click', onClick);
-    root.removeEventListener('input', onInput);
-    document.removeEventListener('keydown', onKey);
-    bound = false;
-  }
+  unbind();
   root = null;
   st.phase = 'materials';
   overlay.close();

@@ -842,13 +842,12 @@ export class StageScene extends Phaser.Scene {
     if (this.coopPartner !== null) this.showDock('inv');
 
     // 도크의 버튼·칸을 누른 뒤 포커스가 남으면 스페이스(점프)가 그 버튼을 또 누른다 —
-    // 클릭이 끝나는 즉시 포커스를 게임으로 돌려준다. 입력창은 예외(타이핑 중).
+    // 클릭이 끝나는 즉시 포커스를 게임으로 돌려준다. 입력·선택창은 예외다.
+    // select를 blur하면 네이티브 선택 목록이 열린 직후 바로 닫힌다.
     const ov = document.getElementById('ui-overlay');
     this.dockBlur = (e: Event) => {
       const t =
-        e.target instanceof Element
-          ? e.target.closest('button, [role="button"], .cell, select')
-          : null;
+        e.target instanceof Element ? e.target.closest('button, [role="button"], .cell') : null;
       if (t instanceof HTMLElement) setTimeout(() => t.blur(), 0);
     };
     ov?.addEventListener('click', this.dockBlur);
@@ -951,9 +950,12 @@ export class StageScene extends Phaser.Scene {
   /** 1인 모드 전용 — 도크를 접고 게임을 전체 폭으로 되돌린다 */
   private hideDock(): void {
     if (this.coopPartner !== null) return; // 협동은 상시 — 같은 화면 규칙
-    overlay.close();
     document.body.classList.remove('stage-dock');
     this.dockOpen = false;
+    // DOM만 비우면 각 화면의 이벤트 리스너 상태가 남아 다음에 연 새 DOM이 먹통이 된다.
+    if (this.dock === 'forge' && isForgeOpen()) closeForge();
+    else if (this.dock === 'inv') closeInventory();
+    overlay.close();
   }
 
   private showDock(kind: 'inv' | 'forge'): void {
@@ -972,6 +974,9 @@ export class StageScene extends Phaser.Scene {
       this.hideDock();
       return;
     }
+
+    // 열린 화면과 다른 도크로 전환할 때도 이전 화면의 리스너를 먼저 정리한다.
+    if (this.dockOpen && this.dock !== kind && this.coopPartner === null) this.hideDock();
 
     document.body.classList.add('stage-dock');
     this.dockOpen = true;
@@ -1930,6 +1935,7 @@ export class StageScene extends Phaser.Scene {
     const ae = document.activeElement;
     const typing =
       ae instanceof HTMLInputElement ||
+      ae instanceof HTMLSelectElement ||
       ae instanceof HTMLTextAreaElement ||
       (ae instanceof HTMLElement && ae.isContentEditable);
     const kb = this.input.keyboard;
@@ -2174,7 +2180,9 @@ export class StageScene extends Phaser.Scene {
     }
     g.strokeRect(x - GATE_W / 2, top - GATE_H, GATE_W, GATE_H);
 
-    if (!this.gateOpen) return;
+    // 대장간·인벤 도크를 조작하는 동안에는 출구 판정을 잠시 막아 창을 유지한다.
+    // 도크를 닫은 뒤에는 기존처럼 문에 닿거나 Enter를 누르면 다음 구역으로 간다.
+    if (!this.gateOpen || this.dockOpen) return;
     if (
       Math.abs(this.player.x - x) < GATE_W / 2 + 8 ||
       Phaser.Input.Keyboard.JustDown(this.keys.ENTER)
