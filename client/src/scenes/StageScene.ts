@@ -840,11 +840,21 @@ export class StageScene extends Phaser.Scene {
     this.keys = this.input.keyboard!.addKeys('A,D,W,J,K,R,SPACE,SHIFT,ENTER') as Keys;
 
     const kb = this.input.keyboard;
+    // I/F/ESC 는 addKeys() 로 등록하지 않아 Phaser 의 key.isDown 반복 억제가 안 걸린다.
+    // 키를 살짝 오래 누르면 OS 오토리핏이 같은 keydown 을 여러 번 보내고, 그때마다
+    // showDock/toggleMenu 가 다시 불려 열자마자 닫혔다 열리기를 반복한다 — "가끔"
+    // 화면은 뜨는데 클릭이 안 먹히는 것처럼 보이는 원인. event.repeat 로 직접 거른다.
     // I/F 는 우측 도크 **전환**이다 — 게임은 멈추지 않는다 (260806 개편)
-    kb?.on('keydown-I', () => this.showDock('inv'));
-    kb?.on('keydown-F', () => this.showDock('forge'));
+    kb?.on('keydown-I', (ev: KeyboardEvent) => {
+      if (!ev.repeat) this.showDock('inv');
+    });
+    kb?.on('keydown-F', (ev: KeyboardEvent) => {
+      if (!ev.repeat) this.showDock('forge');
+    });
     // ESC 는 바로 나가지 않는다 — 설정 메뉴(이어하기/설정/끝내기)
-    kb?.on('keydown-ESC', () => this.toggleMenu());
+    kb?.on('keydown-ESC', (ev: KeyboardEvent) => {
+      if (!ev.repeat) this.toggleMenu();
+    });
     this.bindMobileControls();
 
     // 도크 (4:2). 1인 모드는 닫힌 채 시작(예전처럼) — I/F 로 열고 닫는다.
