@@ -84,16 +84,16 @@ export const COMBO_PROFILE: Record<WeaponClass, ComboStep[]> = {
   ],
   // ── 원거리. reachMul/arcMul 은 안 쓰고 damage/knockback/windupMs 만 의미가 있다.
   //    DPS 는 근접의 ~80% — 거리가 이미 방어다.
-  // 1발 · 시위 200ms — 묵직한 한 발. 사이클 0.90s, 배수합 1.7
-  bow: [{ damage: 1.7, reachMul: 1, arcMul: 1, knockback: 90, windupMs: 200, activeMs: 0 }],
-  // 3연발 · 가볍고 빠르다. 사이클 1.10s, 배수합 2.04
+  // 1발 · 시위 200ms — 묵직한 한 발. 사이클 0.90s, 배수합 1.45
+  bow: [{ damage: 1.45, reachMul: 1, arcMul: 1, knockback: 90, windupMs: 200, activeMs: 0 }],
+  // 3연발 · 가볍고 빠르다. 사이클 1.10s, 배수합 1.74
   gun: [
-    { damage: 0.68, reachMul: 1, arcMul: 1, knockback: 40, windupMs: 60, activeMs: 0 },
-    { damage: 0.68, reachMul: 1, arcMul: 1, knockback: 40, windupMs: 55, activeMs: 0 },
-    { damage: 0.68, reachMul: 1, arcMul: 1, knockback: 60, windupMs: 55, activeMs: 0 },
+    { damage: 0.58, reachMul: 1, arcMul: 1, knockback: 40, windupMs: 60, activeMs: 0 },
+    { damage: 0.58, reachMul: 1, arcMul: 1, knockback: 40, windupMs: 55, activeMs: 0 },
+    { damage: 0.58, reachMul: 1, arcMul: 1, knockback: 60, windupMs: 55, activeMs: 0 },
   ],
-  // 1발 · 관통 2 — 줄 세우면 이득. 사이클 0.82s, 배수합 1.5
-  staff: [{ damage: 1.5, reachMul: 1, arcMul: 1, knockback: 120, windupMs: 150, activeMs: 0 }],
+  // 1발 · 관통 2 — 줄 세우면 이득. 사이클 0.82s, 배수합 1.2
+  staff: [{ damage: 1.2, reachMul: 1, arcMul: 1, knockback: 120, windupMs: 150, activeMs: 0 }],
 };
 
 /** 콤보 마지막 타 이후 후딜(ms). GDD §5.2 는 한손검 0.25s 기준 */
