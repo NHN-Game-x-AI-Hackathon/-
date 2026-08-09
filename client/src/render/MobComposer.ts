@@ -734,8 +734,28 @@ function paint(
 ): void {
   const has = scene.textures.exists(key);
   if (has && !replace) return;
-  if (has) scene.textures.remove(key);
-  const tex = scene.textures.createCanvas(key, w, h);
+
+  /**
+   * ⚠ 다시 구울 때 textures.remove() 를 부르면 안 된다.
+   *
+   * remove() 는 TextureSource.destroy() 까지 내려가 **glTexture 를 null 로** 만든다.
+   * 그 프레임을 아직 들고 있는 오브젝트가 하나라도 남아 있으면 다음 렌더에서
+   *   TypeError: Cannot read properties of null (reading 'glTexture')
+   * 가 나고 렌더 루프가 통째로 죽어 화면이 검게 변한다(HUD 는 DOM 이라 남는다).
+   *
+   * 실제 경로: 대시 잔상(ghost)은 플레이어 포즈 텍스처를 230ms 동안 참조한다.
+   * 그 사이에 드랍을 주워 자동 장착되면 rebakeLook() 이 같은 키를 다시 굽는데,
+   * 플레이어 스프라이트는 setTexture 로 갱신돼도 잔상은 죽은 프레임을 든 채 남는다.
+   *
+   * 규격이 같으면 캔버스 위에 다시 그리고 refresh() 만 한다 — 프레임 객체가
+   * 그대로라 누가 참조하고 있든 안전하고, 다음 프레임부터 새 그림이 보인다.
+   */
+  let tex = has ? (scene.textures.get(key) as Phaser.Textures.CanvasTexture) : null;
+  if (tex && !(typeof tex.refresh === 'function' && tex.width === w && tex.height === h)) {
+    scene.textures.remove(key); // 캔버스 텍스처가 아니거나 규격이 다르면 어쩔 수 없다
+    tex = null;
+  }
+  if (!tex) tex = scene.textures.createCanvas(key, w, h);
   if (!tex) return;
   const ctx = tex.context;
   ctx.clearRect(0, 0, w, h);
