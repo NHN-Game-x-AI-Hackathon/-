@@ -3,6 +3,7 @@ import type {
   ForgePreviewResponse,
   ForgeRequest,
   ForgeResponse,
+  Difficulty,
   MeResponse,
   RankingResponse,
   RunCompleteRequest,
@@ -103,9 +104,14 @@ export const api = {
       body: JSON.stringify({ item, count }),
     }),
 
-  /** 최초 발견 랭킹 (결정 2). 지금은 first_discovery 하나뿐이다 */
-  ranking: (kind = 'first_discovery') =>
-    request<RankingResponse>(`/api/ranking/${encodeURIComponent(kind)}`),
+  /** 랭킹. 클리어타임은 에피소드와 난이도가 필수 필터다. */
+  ranking: (kind = 'first_discovery', filter?: { episodeId: number; difficulty: Difficulty }) => {
+    const params =
+      kind === 'clear_time' && filter
+        ? `?episodeId=${filter.episodeId}&difficulty=${encodeURIComponent(filter.difficulty)}`
+        : '';
+    return request<RankingResponse>(`/api/ranking/${encodeURIComponent(kind)}${params}`);
+  },
 };
 
 // ── 클리어 기록 큐 (04_API명세 §폴백) ────────────

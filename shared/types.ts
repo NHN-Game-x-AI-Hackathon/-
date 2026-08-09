@@ -272,6 +272,8 @@ export interface ForgeResponse {
 // 이게 없으면 클리어가 어디에도 기록되지 않아 난이도 해금이 영원히 잠긴다.
 
 export interface RunCompleteRequest {
+  /** 클리어한 에피소드. 클리어타임 랭킹을 난이도와 함께 분리한다. */
+  episodeId: number;
   difficulty: Difficulty;
   /** 런 시작부터 클리어까지. 60분 세션 캡을 넘으면 서버가 거부한다 */
   elapsedMs: number;
@@ -292,6 +294,8 @@ export interface RankingRow {
 
 export interface RankingResponse {
   kind: string;
+  episodeId?: number;
+  difficulty?: Difficulty;
   rows: RankingRow[];
 }
 

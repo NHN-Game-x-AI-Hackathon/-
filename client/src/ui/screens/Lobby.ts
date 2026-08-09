@@ -55,7 +55,7 @@ export interface LobbyHandlers {
   /** 미구현 화면은 핸들러를 넘기지 않으면 토스트로 대신 알린다 */
   onForge?: () => void;
   onCodex?: () => void;
-  onRanking?: () => void;
+  onRanking?: (selection: RankingSelection) => void;
   /** 계정 화면의 [로그아웃] — 토큰을 지우고 타이틀로 */
   onLogout?: () => void;
   /** 협동 — 역할을 골라 매칭 큐에 선다 */
@@ -143,6 +143,13 @@ const DIFFICULTY_UNLOCK_KO: Record<Difficulty, string> = {
 };
 
 type Step = 'episode' | 'ranking' | 'account' | 'coop' | 'matching' | 'shop';
+type RankingKind = 'clear_time' | 'first_discovery';
+
+export interface RankingSelection {
+  kind: RankingKind;
+  episodeId?: number;
+  difficulty?: Difficulty;
+}
 
 // ── 헬퍼 ──────────────────────────────────────
 
@@ -345,19 +352,60 @@ function matchingBody(rt: LobbyRuntime): string {
   </div>`;
 }
 
-/** 최초 발견 랭킹 (결정 2). 각인 수가 곧 점수다 — 최초 발견의 주 보상은 이 순위표다 */
+function formatClearTime(ms: number): string {
+  const totalSeconds = Math.max(0, Math.round(ms / 1000));
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return `${minutes}:${String(seconds).padStart(2, '0')}`;
+}
+
+function rankingControls(rt: LobbyRuntime): string {
+  const kind = rt.rankingKind;
+  const tab = (key: RankingKind, label: string) =>
+    button(label, {
+      small: true,
+      variant: kind === key ? 'primary' : 'ghost',
+      data: { act: 'rank-kind', key },
+    });
+  const episode = (id: number) =>
+    button(`EP. ${id}`, {
+      small: true,
+      variant: rt.rankingEpisodeId === id ? 'primary' : 'ghost',
+      data: { act: 'rank-episode', key: String(id) },
+    });
+  const difficulty = (key: Difficulty) =>
+    button(DIFFICULTY_LABEL_KO[key], {
+      small: true,
+      variant: rt.rankingDifficulty === key ? 'primary' : 'ghost',
+      data: { act: 'rank-difficulty', key },
+    });
+
+  return `<div class="lb-rank-controls">
+    <div class="lb-rank-tabs">${tab('clear_time', '클리어타임')}${tab('first_discovery', '최초 발견')}</div>
+    ${
+      kind === 'clear_time'
+        ? `<div class="lb-rank-filters"><span>에피소드</span>${EPISODES.map((ep) => episode(ep.id)).join('')}</div>
+           <div class="lb-rank-filters"><span>난이도</span>${DIFFICULTY_ORDER.map(difficulty).join('')}</div>`
+        : ''
+    }
+  </div>`;
+}
+
+/** 클리어타임과 최초 발견 랭킹. 각 탭의 점수 정렬 기준은 서로 다르다. */
 function rankingBody(rt: LobbyRuntime): string {
+  const clearTime = rt.rankingKind === 'clear_time';
   if (rt.rankingError) {
-    return hintLine('랭킹을 불러오지 못했습니다. 잠시 후 다시 열어 주세요.', 'warn');
+    return `${rankingControls(rt)}${hintLine('랭킹을 불러오지 못했습니다. 잠시 후 다시 열어 주세요.', 'warn')}`;
   }
   if (rt.rankingRows === null) {
-    return `<div class="lb-rank-empty">순위를 불러오는 중…</div>`;
+    return `${rankingControls(rt)}<div class="lb-rank-empty">순위를 불러오는 중…</div>`;
   }
   if (rt.rankingRows.length === 0) {
-    return `<div class="lb-rank-empty">
-      아직 아무도 이름을 새기지 못했습니다.<br/>
-      대장간에서 새 조합을 처음 벼려낸 사람이 이 자리에 오릅니다.
-    </div>`;
+    return `${rankingControls(rt)}<div class="lb-rank-empty">${
+      clearTime
+        ? '아직 이 조건을 클리어한 기록이 없습니다.<br/>첫 기록을 남겨 보세요.'
+        : '아직 아무도 이름을 새기지 못했습니다.<br/>대장간에서 새 조합을 처음 벼려낸 사람이 이 자리에 오릅니다.'
+    }</div>`;
   }
 
   const myNick = rt.data.nick;
@@ -367,12 +415,17 @@ function rankingBody(rt: LobbyRuntime): string {
       return `<div class="lb-rank-row${mine ? ' is-me' : ''}">
         <span class="lb-rank-no">${i + 1}</span>
         <span class="lb-rank-nick">${escapeHtml(r.nick)}${mine ? ' <span class="lb-rank-me">나</span>' : ''}</span>
-        <span class="lb-rank-score">각인 ${r.score}</span>
+        <span class="lb-rank-score">${clearTime ? formatClearTime(r.score) : `각인 ${r.score}`}</span>
       </div>`;
     })
     .join('');
-  return `<div class="lb-rank">${rows}</div>
-    ${hintLine('아무도 만든 적 없는 조합을 처음 벼려내면 그 장비에 이름이 새겨집니다.', 'plain')}`;
+  return `${rankingControls(rt)}<div class="lb-rank">${rows}</div>
+    ${hintLine(
+      clearTime
+        ? '같은 에피소드와 난이도에서 가장 빠른 기록만 남습니다.'
+        : '아무도 만든 적 없는 조합을 처음 벼려내면 그 장비에 이름이 새겨집니다.',
+      'plain',
+    )}`;
 }
 
 /** 상점 (260807) — 보석으로 주문서를 산다. 값은 서버가 정한다 */
@@ -743,6 +796,9 @@ const STYLE = `<style>
 }
 
 /* ── 최초 발견 랭킹 ── */
+.lb-rank-controls { display: flex; flex-direction: column; gap: var(--s-2); margin-bottom: var(--s-3); }
+.lb-rank-tabs, .lb-rank-filters { display: flex; align-items: center; gap: var(--s-2); flex-wrap: wrap; }
+.lb-rank-filters > span { min-width: 48px; font-size: var(--fs-2); color: var(--ink-3); }
 .lb-rank { display: flex; flex-direction: column; gap: 2px; }
 .lb-rank-row {
   display: flex; align-items: center; gap: var(--s-3);
@@ -788,6 +844,9 @@ interface LobbyRuntime {
   /** 랭킹 화면 상태. null = 아직 로딩 중 */
   rankingRows: RankingRow[] | null;
   rankingError: boolean;
+  rankingKind: RankingKind;
+  rankingEpisodeId: number;
+  rankingDifficulty: Difficulty;
   /** 로그아웃 2단 확인 — 첫 클릭은 경고, 두 번째가 실행 */
   logoutArmed: boolean;
   /** 협동 매칭 대기 상태 문구 (matching 스텝) */
@@ -813,8 +872,11 @@ function render(): void {
 
   const panelHtml =
     step === 'ranking'
-      ? panel('최초 발견 랭킹', rankingBody(runtime), {
-          subtitle: '처음 벼려낸 사람의 이름이 남는다 · 기억을 가장 많이 되찾은 자들',
+      ? panel(runtime.rankingKind === 'clear_time' ? '클리어타임 랭킹' : '최초 발견 랭킹', rankingBody(runtime), {
+          subtitle:
+            runtime.rankingKind === 'clear_time'
+              ? `에피소드 ${runtime.rankingEpisodeId} · ${DIFFICULTY_LABEL_KO[runtime.rankingDifficulty]} · 빠를수록 상위`
+              : '처음 벼려낸 사람의 이름이 남는다 · 기억을 가장 많이 되찾은 자들',
           footerHtml: rankingFoot(),
         })
       : step === 'shop'
@@ -992,8 +1054,30 @@ function dispatch(target: HTMLElement): void {
       fire(runtime.handlers.onCodex, '도감');
       return;
     case 'ranking':
-      fire(runtime.handlers.onRanking, '랭킹');
+      openRankingView();
+      requestRanking(runtime);
       return;
+    case 'rank-kind': {
+      const kind = target.dataset.key;
+      if (kind !== 'clear_time' && kind !== 'first_discovery') return;
+      runtime.rankingKind = kind;
+      requestRanking(runtime);
+      return;
+    }
+    case 'rank-episode': {
+      const episodeId = Number(target.dataset.key);
+      if (!Number.isInteger(episodeId) || episodeId < 1 || episodeId > EPISODES.length) return;
+      runtime.rankingEpisodeId = episodeId;
+      requestRanking(runtime);
+      return;
+    }
+    case 'rank-difficulty': {
+      const difficulty = target.dataset.key;
+      if (!isDifficulty(difficulty)) return;
+      runtime.rankingDifficulty = difficulty;
+      requestRanking(runtime);
+      return;
+    }
     default:
   }
 }
@@ -1029,6 +1113,9 @@ export function openLobby(
     step: 'episode',
     rankingRows: null,
     rankingError: false,
+    rankingKind: 'clear_time',
+    rankingEpisodeId: sel.episodeId,
+    rankingDifficulty: sel.difficulty,
     logoutArmed: false,
     matchingKo: '',
   };
@@ -1044,16 +1131,41 @@ export function updateLobby(data: LobbyData): void {
 }
 
 /** 랭킹 화면을 연다 (로딩 상태). 데이터는 LobbyScene 이 받아서 updateRanking 으로 넣는다 */
-export function openRankingView(): void {
-  if (!runtime) return;
+export function openRankingView(): RankingSelection | null {
+  if (!runtime) return null;
   runtime.step = 'ranking';
+  runtime.rankingKind = 'clear_time';
+  runtime.rankingEpisodeId = runtime.sel.episodeId;
+  runtime.rankingDifficulty = runtime.sel.difficulty;
   runtime.rankingRows = null;
   runtime.rankingError = false;
   render();
+  return currentRankingSelection(runtime);
 }
 
-export function updateRanking(rows: RankingRow[] | 'error'): void {
+function currentRankingSelection(rt: LobbyRuntime): RankingSelection {
+  return rt.rankingKind === 'clear_time'
+    ? { kind: rt.rankingKind, episodeId: rt.rankingEpisodeId, difficulty: rt.rankingDifficulty }
+    : { kind: rt.rankingKind };
+}
+
+function requestRanking(rt: LobbyRuntime): void {
+  rt.rankingRows = null;
+  rt.rankingError = false;
+  render();
+  rt.handlers.onRanking?.(currentRankingSelection(rt));
+}
+
+export function updateRanking(selection: RankingSelection, rows: RankingRow[] | 'error'): void {
   if (!runtime || runtime.step !== 'ranking') return; // 기다리다 나갔으면 조용히 버린다
+  const current = currentRankingSelection(runtime);
+  if (
+    current.kind !== selection.kind ||
+    current.episodeId !== selection.episodeId ||
+    current.difficulty !== selection.difficulty
+  ) {
+    return;
+  }
   if (rows === 'error') runtime.rankingError = true;
   else runtime.rankingRows = rows;
   render();

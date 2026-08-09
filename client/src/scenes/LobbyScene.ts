@@ -1,4 +1,4 @@
-import type { PlayerProfile } from '@shared/types';
+import type { Difficulty, PlayerProfile } from '@shared/types';
 import Phaser from 'phaser';
 import { api, flushPendingClears } from '../net/api';
 import { type PartyEvent, partyClient } from '../net/party';
@@ -19,10 +19,10 @@ import { closeInventory, openInventory } from '../ui/screens/Inventory';
 import {
   type CoopRole,
   type LobbySelection,
+  type RankingSelection,
   closeLobby,
   lobbyToast,
   openLobby,
-  openRankingView,
   setMatchingStatus,
   updateLobby,
   updateRanking,
@@ -66,7 +66,7 @@ export class LobbyScene extends Phaser.Scene {
       onEnter: (sel) => this.enterStage(sel),
       onForge: () => this.openForgeScreen(),
       onCodex: () => this.openCodexScreen(),
-      onRanking: () => this.openRankingScreen(),
+      onRanking: (selection) => this.loadRanking(selection),
       onLogout: () => this.logout(),
       onCoopQueue: (role, sel) => this.coopQueue(role, sel),
       onCoopCancel: () => this.coopCancel(),
@@ -268,13 +268,16 @@ export class LobbyScene extends Phaser.Scene {
     this.scene.start('Title');
   }
 
-  /** 최초 발견 랭킹 (결정 2). 로비 패널 안에서 갈아끼우므로 오버레이 전환이 없다 */
-  private openRankingScreen(): void {
-    openRankingView();
+  private loadRanking(selection: RankingSelection): void {
     api
-      .ranking()
-      .then((res) => updateRanking(res.rows))
-      .catch(() => updateRanking('error'));
+      .ranking(
+        selection.kind,
+        selection.kind === 'clear_time'
+          ? { episodeId: selection.episodeId as number, difficulty: selection.difficulty as Difficulty }
+          : undefined,
+      )
+      .then((res) => updateRanking(selection, res.rows))
+      .catch(() => updateRanking(selection, 'error'));
   }
 
   /** 대장간(§8). 닫으면 로비로 돌아온다 — 오버레이가 빈 화면으로 남지 않게 */

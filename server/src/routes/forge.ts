@@ -7,13 +7,13 @@
  */
 
 import { createReadStream } from 'node:fs';
-import type { ForgePreviewResponse, ForgeRequest, ForgeResponse } from '@shared/types';
+import type { Difficulty, ForgePreviewResponse, ForgeRequest, ForgeResponse } from '@shared/types';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { usageTotals } from '../ai/client';
 import { ForgeBadRequest, RANK_FIRST_DISCOVERY, forge, preview } from '../ai/forgeService';
 import { spriteExists, spritePath } from '../ai/sprite';
-import { rankingTop } from '../db/forgeQueries';
-import { type PlayerRow, findPlayerByToken } from '../db/queries';
+import { clearTimeTop, rankingTop } from '../db/forgeQueries';
+import { clearTimeRankingKind, type PlayerRow, findPlayerByToken } from '../db/queries';
 
 /**
  * ★ 토큰만 신뢰한다.
@@ -91,14 +91,39 @@ export async function forgeRoutes(app: FastifyInstance): Promise<void> {
   /**
    * 최초 발견 랭킹 (260805 결정 2). 최초 발견의 주 보상은 이 순위표다.
    */
-  app.get<{ Params: { kind: string } }>('/api/ranking/:kind', async (req, reply) => {
+  app.get<{
+    Params: { kind: string };
+    Querystring: { episodeId?: string; difficulty?: string };
+  }>('/api/ranking/:kind', async (req, reply) => {
     const kind = req.params.kind;
-    if (kind !== RANK_FIRST_DISCOVERY) {
+    if (kind === RANK_FIRST_DISCOVERY) {
+      return { kind, rows: rankingTop(kind, 10) };
+    }
+    if (kind === 'clear_time') {
+      const episodeId = Number(req.query.episodeId);
+      const difficulty = req.query.difficulty as Difficulty;
+      if (
+        !Number.isInteger(episodeId) ||
+        episodeId < 1 ||
+        episodeId > 5 ||
+        !['easy', 'normal', 'hard'].includes(difficulty)
+      ) {
+        return reply.code(400).send({
+          error: { code: 'BAD_RANKING_FILTER', messageKo: '에피소드와 난이도를 확인해 주세요.' },
+        });
+      }
+      return {
+        kind,
+        episodeId,
+        difficulty,
+        rows: clearTimeTop(clearTimeRankingKind(episodeId, difficulty), 10),
+      };
+    }
+    {
       return reply.code(404).send({
         error: { code: 'UNKNOWN_RANKING', messageKo: '없는 랭킹입니다.' },
       });
     }
-    return { kind, rows: rankingTop(kind, 10) };
   });
 
   /**

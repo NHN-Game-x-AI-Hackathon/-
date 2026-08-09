@@ -392,6 +392,7 @@ function bakeBackdrop(scene: Phaser.Scene): void {
 export class StageScene extends Phaser.Scene {
   // 런 상태 (스테이지 사이로 실려다닌다)
   private nick = '';
+  private episodeId = 1;
   private difficulty: Difficulty = 'normal';
   private stageIndex = 0;
   private stageClearCount = 0;
@@ -465,6 +466,7 @@ export class StageScene extends Phaser.Scene {
 
   init(data: StageEnter): void {
     this.nick = data?.nick ?? this.nick ?? '이름 없음';
+    this.episodeId = data?.episodeId ?? this.episodeId ?? 1;
     // 협동 — 파트너 닉이 오면 이 판은 용사 역할이다. 스테이지 넘김(restart)에도 유지된다
     this.coopPartner = data?.coopPartner ?? this.coopPartner ?? null;
     this.difficulty = data?.difficulty ?? 'normal';
@@ -1778,6 +1780,7 @@ export class StageScene extends Phaser.Scene {
       //   버그가 있었다. episodes_cleared 가 0 에 머물러 해금 조건이 영원히 미달이었다.
       //   실패해도 큐에 남아 다음 로비 진입 때 재전송된다. 화면은 막지 않는다.
       reportRunComplete({
+        episodeId: this.episodeId,
         difficulty: this.difficulty,
         elapsedMs: Date.now() - this.runStartedAt,
       });
@@ -1882,6 +1885,7 @@ export class StageScene extends Phaser.Scene {
   private snapshot(): StageEnter {
     return {
       nick: this.nick,
+      episodeId: this.episodeId,
       difficulty: this.difficulty,
       stageIndex: this.stageIndex,
       stageClearCount: this.stageClearCount,

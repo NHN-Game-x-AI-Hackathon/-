@@ -2,6 +2,7 @@ import { randomBytes, randomInt } from 'node:crypto';
 import { MILESTONE_MAX_POINTS, MILESTONE_PER_POINT } from '@shared/constants';
 import type { PlayerProfile } from '@shared/types';
 import { getDb } from './index';
+import { recordClearTime } from './forgeQueries';
 
 /**
  * DB 접근은 전부 여기를 거친다. snake_case ↔ camelCase 변환도 한 곳에서.
@@ -74,6 +75,7 @@ export function getCodex(nick: string): string[] {
  */
 export function recordRunComplete(
   nick: string,
+  episodeId: number,
   difficulty: 'easy' | 'normal' | 'hard',
   elapsedMs: number,
 ): { episodesCleared: number; bestClearMs: number | null } {
@@ -89,6 +91,7 @@ export function recordRunComplete(
       WHERE nick = ? AND (best_clear_ms IS NULL OR best_clear_ms > ?)
     `).run(elapsedMs, nick, elapsedMs);
   }
+  recordClearTime(clearTimeRankingKind(episodeId, difficulty), nick, elapsedMs);
   const row = db
     .prepare('SELECT episodes_cleared, best_clear_ms FROM players WHERE nick = ?')
     .get(nick) as { episodes_cleared: number; best_clear_ms: number | null } | undefined;
@@ -96,6 +99,13 @@ export function recordRunComplete(
     episodesCleared: row?.episodes_cleared ?? 1,
     bestClearMs: row?.best_clear_ms ?? null,
   };
+}
+
+export function clearTimeRankingKind(
+  episodeId: number,
+  difficulty: 'easy' | 'normal' | 'hard',
+): string {
+  return `clear_time:${episodeId}:${difficulty}`;
 }
 
 export function touchPlayer(nick: string): void {

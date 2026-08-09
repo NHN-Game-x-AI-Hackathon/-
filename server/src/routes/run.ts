@@ -15,6 +15,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { findPlayerByToken, recordRunComplete } from '../db/queries';
 
 const DIFFICULTIES = ['easy', 'normal', 'hard'] as const;
+const MAX_EPISODE_ID = 5;
 
 function resolveNick(req: FastifyRequest): string | null {
   const auth = req.headers.authorization;
@@ -32,6 +33,12 @@ export async function runRoutes(app: FastifyInstance): Promise<void> {
     }
 
     const body = req.body ?? ({} as RunCompleteRequest);
+    const episodeId = Number(body.episodeId);
+    if (!Number.isInteger(episodeId) || episodeId < 1 || episodeId > MAX_EPISODE_ID) {
+      return reply.code(400).send({
+        error: { code: 'BAD_EPISODE', messageKo: '알 수 없는 에피소드입니다.' },
+      });
+    }
     const difficulty = DIFFICULTIES.find((d) => d === body.difficulty);
     if (!difficulty) {
       return reply.code(400).send({
@@ -45,7 +52,12 @@ export async function runRoutes(app: FastifyInstance): Promise<void> {
       });
     }
 
-    const res: RunCompleteResponse = recordRunComplete(nick, difficulty, Math.round(elapsedMs));
+    const res: RunCompleteResponse = recordRunComplete(
+      nick,
+      episodeId,
+      difficulty,
+      Math.round(elapsedMs),
+    );
     return res;
   });
 }

@@ -273,6 +273,24 @@ export function rankingTop(kind: string, limit = 10): RankingRow[] {
     .all(kind, limit) as unknown as RankingRow[];
 }
 
+/** 클리어타임은 같은 조건에서 가장 빠른 한 번만 남긴다. */
+export function recordClearTime(kind: string, nick: string, elapsedMs: number): void {
+  getDb()
+    .prepare(`
+      INSERT INTO rankings (kind, nick, score) VALUES (?, ?, ?)
+      ON CONFLICT(kind, nick) DO UPDATE SET score = MIN(rankings.score, excluded.score),
+        updated_at = datetime('now')
+    `)
+    .run(kind, nick, elapsedMs);
+}
+
+/** 클리어타임은 짧을수록 상위다. */
+export function clearTimeTop(kind: string, limit = 10): RankingRow[] {
+  return getDb()
+    .prepare('SELECT nick, score FROM rankings WHERE kind = ? ORDER BY score ASC, nick LIMIT ?')
+    .all(kind, limit) as unknown as RankingRow[];
+}
+
 // ── 도감 ───────────────────────────────────────
 
 export function addToCodex(nick: string, archetypeId: string): void {
