@@ -346,6 +346,10 @@ export class MobSpawner implements MobWorld {
     if (!body || body.bottom <= this.groundTop) return;
     mob.y -= body.bottom - this.groundTop;
     body.updateFromGameObject();
+    // ⚠ postUpdate 는 (position - prevFrame) 을 스프라이트에 **다시 더한다**.
+    //   prevFrame 을 같이 옮기지 않으면 이 보정이 두 번 먹어 몹이 위로 튀고
+    //   바디와 그림이 어긋난다. body.reset() 은 이걸 대신 해주고 있었다.
+    body.prevFrame.copy(body.position);
     if (body.velocity.y > 0) body.setVelocityY(0);
   }
 
