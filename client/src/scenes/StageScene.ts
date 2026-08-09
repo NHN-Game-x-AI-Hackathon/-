@@ -793,7 +793,7 @@ export class StageScene extends Phaser.Scene {
     this.fx.deathBurst(e.x, e.y, e.kind);
     if (e.tier === 'boss') this.fx.screenShake(16, 420);
     else if (e.tier === 'elite') this.fx.screenShake(9, 280);
-    hud.setProgress(this.spawner.killCount, Math.max(1, this.spawner.total));
+    hud.setProgress(this.spawner.placedKillCount, Math.max(1, this.spawner.total));
     this.rollDrops(e);
   };
 

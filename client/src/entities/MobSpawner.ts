@@ -131,6 +131,7 @@ export class MobSpawner implements MobWorld {
   private hazards: Hazard[] = [];
   private plannedTotal = 0;
   private killed = 0;
+  private killedPlaced = 0;
   private groundTop = 0;
   private hpMul = 1;
   private atkMul = 1;
@@ -223,6 +224,7 @@ export class MobSpawner implements MobWorld {
     this.hazards = [];
     this.plannedTotal = 0;
     this.killed = 0;
+    this.killedPlaced = 0;
     this.clearedNotified = false;
     this.gfx.clear();
   }
@@ -295,8 +297,19 @@ export class MobSpawner implements MobWorld {
     return this.pending.length + this.alive;
   }
 
+  /** 결과 카드용 — 소환된 몹까지 포함한 총 처치 수 */
   get killCount(): number {
     return this.killed;
+  }
+
+  /**
+   * 진행도용 — **배치된 몹만** 센다.
+   * 분모(total = plannedTotal)에 소환 몹이 안 들어가므로 분자도 같아야 한다.
+   * 섞어 쓰면 소환사를 방치할수록 진행도가 100% 를 넘고, 플레이어는 뭐가
+   * 남았는지 알 방법이 없어진다.
+   */
+  get placedKillCount(): number {
+    return this.killedPlaced;
   }
 
   get cleared(): boolean {
@@ -366,6 +379,7 @@ export class MobSpawner implements MobWorld {
 
   private reap(mob: Mob): void {
     this.killed++;
+    if (!mob.summoned) this.killedPlaced++;
     this.scene.events.emit('mob-death', {
       kind: mob.kind,
       label: mob.spec.label,
