@@ -174,6 +174,8 @@ const GOLEM_SLAM_COOLDOWN_MS = 2500;
 
 const BOSS_DASH_SPEED = 560;
 const BOSS_DASH_MAX_MS = 1600;
+/** 보스 돌진 예고선과 실제 이동 한계는 반드시 같은 거리여야 한다. */
+export const BOSS_DASH_RANGE = 320;
 const BOSS_SLAM_RADIUS = 200;
 const BOSS_HAZARD_RADIUS = 74;
 const BOSS_HAZARD_MS = 4000;
@@ -686,13 +688,15 @@ export class Mob extends Phaser.Physics.Arcade.Sprite {
           this.setAngle(0);
           this.mode = 'dash';
           this.stateUntil = time + BOSS_DASH_MAX_MS;
+          this.dashFromX = this.x;
           b.setVelocityX(this.facing * BOSS_DASH_SPEED);
         }
         return;
 
       case 'dash': {
         const hitWall = b.blocked.left || b.blocked.right;
-        if (hitWall || time >= this.stateUntil) {
+        const spent = Math.abs(this.x - this.dashFromX) >= BOSS_DASH_RANGE;
+        if (hitWall || spent || time >= this.stateUntil) {
           this.mode = 'stun';
           this.stateUntil = time + (hitWall ? CHARGER_STUN_MS : BOSS_RECOVER_MS);
           b.setVelocityX(0);
@@ -825,7 +829,12 @@ export class Mob extends Phaser.Physics.Arcade.Sprite {
         }
 
         // 조준선 — 길이가 곧 **실제 사거리**다 (돌진 캡·볼트 수명과 같은 상수)
-        const len = this.kind === 'archer' ? ARCHER_AIM_LEN : CHARGER_DASH_RANGE;
+        const len =
+          this.kind === 'archer'
+            ? ARCHER_AIM_LEN
+            : this.kind === 'boss1'
+              ? BOSS_DASH_RANGE
+              : CHARGER_DASH_RANGE;
         const p = this.target;
         const color = this.kind === 'archer' ? C_WARN : C_DANGER;
         g.lineStyle(2 + 2 * t, color, 0.35 + 0.5 * t);
