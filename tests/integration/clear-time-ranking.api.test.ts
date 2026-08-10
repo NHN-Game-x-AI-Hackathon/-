@@ -44,7 +44,10 @@ describe('clear-time rankings', () => {
     expect((await complete(fastToken, 1, 'easy', 180_000)).statusCode).toBe(200);
     expect((await complete(fastToken, 1, 'hard', 210_000)).statusCode).toBe(200);
 
-    const easy = await app.inject({ method: 'GET', url: '/api/ranking/clear_time?episodeId=1&difficulty=easy' });
+    const easy = await app.inject({
+      method: 'GET',
+      url: '/api/ranking/clear_time?episodeId=1&difficulty=easy',
+    });
     expect(easy.statusCode).toBe(200);
     expect(easy.json()).toMatchObject({
       kind: 'clear_time',
@@ -56,14 +59,20 @@ describe('clear-time rankings', () => {
       ],
     });
 
-    const hard = await app.inject({ method: 'GET', url: '/api/ranking/clear_time?episodeId=1&difficulty=hard' });
+    const hard = await app.inject({
+      method: 'GET',
+      url: '/api/ranking/clear_time?episodeId=1&difficulty=hard',
+    });
     expect(hard.json()).toMatchObject({
       rows: [{ nick: expect.stringMatching(/^fast#/), score: 210_000 }],
     });
   });
 
   it('rejects a clear-time ranking request without both filters', async () => {
-    const response = await app.inject({ method: 'GET', url: '/api/ranking/clear_time?episodeId=1' });
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/ranking/clear_time?episodeId=1',
+    });
 
     expect(response.statusCode).toBe(400);
     expect(response.json()).toMatchObject({ error: { code: 'BAD_RANKING_FILTER' } });

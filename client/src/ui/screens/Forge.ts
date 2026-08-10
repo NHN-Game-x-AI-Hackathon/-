@@ -47,6 +47,7 @@ import type {
   Tier,
 } from '@shared/types';
 import { ZERO_STATS } from '@shared/types';
+import { audio } from '../../audio/engine';
 import { ApiError, api } from '../../net/api';
 import { gearSlotOfUid, isGearEquipped, unequipGear } from '../../state/equipment';
 import { auth } from '../../state/storage';
@@ -1432,6 +1433,7 @@ async function doForge(): Promise<void> {
 
   const seq = st.seq;
   st.phase = 'forging';
+  audio.sfx('forge');
   render();
 
   const stopLines = startAnvilLines(seq);
@@ -1488,6 +1490,7 @@ async function doForge(): Promise<void> {
   if (seq !== st.seq) return;
 
   // 막3 — 결과·각인
+  audio.sfx(res.outcome === 'success' ? 'success' : 'fail');
   consume(res);
   st.result = res;
   st.phase = 'result';

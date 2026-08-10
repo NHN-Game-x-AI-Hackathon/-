@@ -1,8 +1,8 @@
 import { randomBytes, randomInt } from 'node:crypto';
 import { MILESTONE_MAX_POINTS, MILESTONE_PER_POINT } from '@shared/constants';
 import type { PlayerProfile } from '@shared/types';
-import { getDb } from './index';
 import { recordClearTime } from './forgeQueries';
+import { getDb } from './index';
 
 /**
  * DB 접근은 전부 여기를 거친다. snake_case ↔ camelCase 변환도 한 곳에서.

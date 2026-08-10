@@ -13,7 +13,7 @@ import { usageTotals } from '../ai/client';
 import { ForgeBadRequest, RANK_FIRST_DISCOVERY, forge, preview } from '../ai/forgeService';
 import { spriteExists, spritePath } from '../ai/sprite';
 import { clearTimeTop, rankingTop } from '../db/forgeQueries';
-import { clearTimeRankingKind, type PlayerRow, findPlayerByToken } from '../db/queries';
+import { type PlayerRow, clearTimeRankingKind, findPlayerByToken } from '../db/queries';
 
 /**
  * ★ 토큰만 신뢰한다.
@@ -119,11 +119,9 @@ export async function forgeRoutes(app: FastifyInstance): Promise<void> {
         rows: clearTimeTop(clearTimeRankingKind(episodeId, difficulty), 10),
       };
     }
-    {
-      return reply.code(404).send({
-        error: { code: 'UNKNOWN_RANKING', messageKo: '없는 랭킹입니다.' },
-      });
-    }
+    return reply.code(404).send({
+      error: { code: 'UNKNOWN_RANKING', messageKo: '없는 랭킹입니다.' },
+    });
   });
 
   /**

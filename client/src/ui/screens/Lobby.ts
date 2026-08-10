@@ -32,6 +32,7 @@ import { AVATAR_SLOTS, equipAvatar, getAvatar, unequipAvatar } from '../../state
 import { auth } from '../../state/storage';
 import { escapeHtml, overlay } from '../Overlay';
 import { button, hintLine, panel, tierBadge, toast } from '../components';
+import { handleSoundSettingEvent, refreshSoundSettings, soundSettingsHtml } from '../settings';
 
 // ── 계약 ──────────────────────────────────────
 
@@ -142,7 +143,7 @@ const DIFFICULTY_UNLOCK_KO: Record<Difficulty, string> = {
   hard: `노말 ${Math.round(HARD_UNLOCK_MS / 60000)}분 내 클리어`,
 };
 
-type Step = 'episode' | 'ranking' | 'account' | 'coop' | 'matching' | 'shop';
+type Step = 'episode' | 'ranking' | 'account' | 'coop' | 'matching' | 'shop' | 'settings';
 type RankingKind = 'clear_time' | 'first_discovery';
 
 export interface RankingSelection {
@@ -457,6 +458,12 @@ function shopBody(rt: LobbyRuntime): string {
     ${row('energy', '에너지', '판을 여는 힘', 120, null, ENERGY_UNLIMITED ? '무제한 개방 중' : undefined)}
   </div>
   ${hintLine(`보유 ✦ ${p.gems} · 클리어로 법니다 (이지 180 · 노말 350 · 하드 600)`, 'plain')}`;
+}
+
+/** 설정 (260810) — 삼단바(☰)에서 연다. 인게임 ESC 와 같은 조각을 쓴다 */
+function settingsBody(): string {
+  return `${soundSettingsHtml()}
+    ${hintLine('설정은 이 브라우저에 저장됩니다 — 다음에 열어도 그대로입니다', 'plain')}`;
 }
 
 function rankingFoot(): string {
@@ -872,34 +879,43 @@ function render(): void {
 
   const panelHtml =
     step === 'ranking'
-      ? panel(runtime.rankingKind === 'clear_time' ? '클리어타임 랭킹' : '최초 발견 랭킹', rankingBody(runtime), {
-          subtitle:
-            runtime.rankingKind === 'clear_time'
-              ? `에피소드 ${runtime.rankingEpisodeId} · ${DIFFICULTY_LABEL_KO[runtime.rankingDifficulty]} · 빠를수록 상위`
-              : '처음 벼려낸 사람의 이름이 남는다 · 기억을 가장 많이 되찾은 자들',
-          footerHtml: rankingFoot(),
-        })
-      : step === 'shop'
-        ? panel('상점', shopBody(runtime), {
-            subtitle: '보석으로 주문서를 산다',
+      ? panel(
+          runtime.rankingKind === 'clear_time' ? '클리어타임 랭킹' : '최초 발견 랭킹',
+          rankingBody(runtime),
+          {
+            subtitle:
+              runtime.rankingKind === 'clear_time'
+                ? `에피소드 ${runtime.rankingEpisodeId} · ${DIFFICULTY_LABEL_KO[runtime.rankingDifficulty]} · 빠를수록 상위`
+                : '처음 벼려낸 사람의 이름이 남는다 · 기억을 가장 많이 되찾은 자들',
+            footerHtml: rankingFoot(),
+          },
+        )
+      : step === 'settings'
+        ? panel('설정', settingsBody(), {
+            subtitle: '사운드',
             footerHtml: `${button('뒤로', { id: 'lb-back', data: { act: 'back' } })}`,
           })
-        : step === 'account'
-          ? panel('계정', accountBody(runtime), {
-              subtitle: '복귀 코드 · 로그아웃',
-              footerHtml: accountFoot(),
+        : step === 'shop'
+          ? panel('상점', shopBody(runtime), {
+              subtitle: '보석으로 주문서를 산다',
+              footerHtml: `${button('뒤로', { id: 'lb-back', data: { act: 'back' } })}`,
             })
-          : step === 'coop'
-            ? panel('협동 플레이', coopBody(), {
-                subtitle: `에피소드 ${sel.episodeId} · ${DIFFICULTY_LABEL_KO[sel.difficulty]}`,
-                footerHtml: `${button('뒤로', { id: 'lb-back', data: { act: 'back' } })}`,
+          : step === 'account'
+            ? panel('계정', accountBody(runtime), {
+                subtitle: '복귀 코드 · 로그아웃',
+                footerHtml: accountFoot(),
               })
-            : step === 'matching'
-              ? panel('매칭 중', matchingBody(runtime), {
-                  subtitle: '두 영혼이 만나는 중',
-                  footerHtml: `${button('취소', { id: 'lb-back', data: { act: 'coop-cancel' } })}`,
+            : step === 'coop'
+              ? panel('협동 플레이', coopBody(), {
+                  subtitle: `에피소드 ${sel.episodeId} · ${DIFFICULTY_LABEL_KO[sel.difficulty]}`,
+                  footerHtml: `${button('뒤로', { id: 'lb-back', data: { act: 'back' } })}`,
                 })
-              : ''; // episode = 허브 레이아웃 (패널이 아니다)
+              : step === 'matching'
+                ? panel('매칭 중', matchingBody(runtime), {
+                    subtitle: '두 영혼이 만나는 중',
+                    footerHtml: `${button('취소', { id: 'lb-back', data: { act: 'coop-cancel' } })}`,
+                  })
+                : ''; // episode = 허브 레이아웃 (패널이 아니다)
 
   const html =
     step === 'episode'
@@ -918,6 +934,7 @@ function render(): void {
   // overlay.open 은 같은 노드의 innerHTML 만 갈아끼운다.
   // 핸들러는 모듈 최상위 함수라 같은 참조로 다시 등록해도 중복되지 않는다.
   node.addEventListener('click', onClick);
+  node.addEventListener('input', onInput);
   node.addEventListener('keydown', onKeyDown);
 
   const refocus = focusId ? node.querySelector<HTMLElement>(`#${CSS.escape(focusId)}`) : null;
@@ -935,6 +952,13 @@ function onKeyDown(ev: KeyboardEvent): void {
   dispatch(target);
 }
 
+/** 볼륨 슬라이더는 click 이 아니라 input 으로 온다 */
+function onInput(ev: Event): void {
+  const target = ev.target;
+  if (!(target instanceof HTMLElement)) return;
+  handleSoundSettingEvent(target);
+}
+
 function onClick(ev: Event): void {
   const target = ev.target instanceof Element ? ev.target.closest('[data-act]') : null;
   if (!(target instanceof HTMLElement)) return;
@@ -943,6 +967,13 @@ function onClick(ev: Event): void {
 
 function dispatch(target: HTMLElement): void {
   if (!runtime) return;
+
+  // 사운드 설정 — 전체 재렌더 없이 그 자리에서 갱신한다(슬라이더를 뺏지 않기 위해)
+  if (handleSoundSettingEvent(target) !== null) {
+    const root = document.getElementById('ui-overlay');
+    if (root) refreshSoundSettings(root);
+    return;
+  }
   if (target.getAttribute('aria-disabled') === 'true') {
     lobbyToast('아직 열리지 않았습니다.');
     return;
@@ -964,7 +995,8 @@ function dispatch(target: HTMLElement): void {
       return;
     }
     case 'menu':
-      lobbyToast('메뉴는 준비 중입니다.');
+      runtime.step = 'settings';
+      render();
       return;
     case 'avatar': {
       const id = target.dataset.key;
@@ -1193,6 +1225,7 @@ export function closeLobby(): void {
   runtime = null;
   const node = document.getElementById('ui-overlay');
   node?.removeEventListener('click', onClick);
+  node?.removeEventListener('input', onInput);
   node?.removeEventListener('keydown', onKeyDown);
   overlay.close();
 }

@@ -286,3 +286,64 @@ test('[F2] 인벤 상세의 [그 밖에] 에는 분해만 남는다 (260807)', a
   console.log('상세 액션:', JSON.stringify(acts));
   expect(acts, '대장간에 넣기가 아직 남아 있다').not.toContain('forge');
 });
+
+test('[SND] 사운드 설정 — 로비 ☰ 와 인게임 ESC 양쪽에서 끄고 볼륨을 줄인다 (260810)', async ({
+  page,
+}) => {
+  test.setTimeout(75_000);
+  await login(page, '사운드');
+  await page.locator('#lb-enter').waitFor({ state: 'visible', timeout: 15_000 });
+
+  // 로비 ☰ → 설정
+  await page.evaluate(() => document.querySelector<HTMLElement>('[data-act="menu"]')?.click());
+  await page.waitForSelector('[data-act="snd-toggle"][data-key="bgm"]', { timeout: 5000 });
+
+  // BGM 끄기 → localStorage 에 남아야 한다
+  await page.evaluate(() =>
+    document.querySelector<HTMLElement>('[data-act="snd-toggle"][data-key="bgm"]')?.click(),
+  );
+  await page.waitForTimeout(300);
+  const afterOff = await page.evaluate(() =>
+    JSON.parse(localStorage.getItem('sinsakkyo.audio') ?? '{}'),
+  );
+  console.log('BGM 끈 뒤:', JSON.stringify(afterOff));
+  expect(afterOff.bgmOn, 'BGM 을 껐는데 설정이 안 남았다').toBe(false);
+
+  // 효과음 볼륨 조절
+  await page.evaluate(() => {
+    const r = document.querySelector<HTMLInputElement>('[data-act="snd-vol"][data-key="sfx"]');
+    if (r) {
+      r.value = '20';
+      r.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+  });
+  await page.waitForTimeout(300);
+  const afterVol = await page.evaluate(() =>
+    JSON.parse(localStorage.getItem('sinsakkyo.audio') ?? '{}'),
+  );
+  expect(afterVol.sfxVolume, '볼륨이 저장되지 않았다').toBeCloseTo(0.2, 2);
+
+  // 인게임 ESC → 설정에서도 같은 조각이 뜨고, 저장된 상태를 그대로 읽는다
+  await page.evaluate(() => document.querySelector<HTMLElement>('#lb-back')?.click());
+  await page.locator('#lb-enter').click();
+  await page.waitForTimeout(3000);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(500);
+  const box = await page.locator('canvas').boundingBox();
+  if (!box) throw new Error('canvas 없음');
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2 + 12); // [설정]
+  await page.waitForSelector('#stage-sound [data-act="snd-toggle"][data-key="bgm"]', {
+    timeout: 5000,
+  });
+  const inGame = await page.evaluate(() => ({
+    bgmOn: document
+      .querySelector('#stage-sound [data-act="snd-toggle"][data-key="bgm"]')
+      ?.classList.contains('is-on'),
+    sfxOn: document
+      .querySelector('#stage-sound [data-act="snd-toggle"][data-key="sfx"]')
+      ?.classList.contains('is-on'),
+  }));
+  console.log('인게임 설정 상태:', JSON.stringify(inGame));
+  expect(inGame.bgmOn, '로비에서 끈 BGM 이 인게임 설정에 반영되지 않았다').toBe(false);
+  expect(inGame.sfxOn, '효과음은 켜져 있어야 한다').toBe(true);
+});

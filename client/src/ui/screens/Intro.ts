@@ -111,18 +111,21 @@ export function openIntro(onDone: () => void): void {
       .in-layer { position:absolute; inset:0; }
       /* 풀블리드 컷 */
       .in-full { position:absolute; inset:0; background-color:#0d0b09; background-size:cover;
-        background-position:center; display:flex; align-items:flex-end; justify-content:center; }
+        background-position:center; display:flex; align-items:center; justify-content:center; }
+      /* 글자가 화면 한가운데 서므로 그 자리를 눌러 준다 — 안 그러면 그림에 먹힌다 */
       .in-full::after { content:''; position:absolute; inset:0;
-        background:linear-gradient(180deg, rgba(8,6,5,.24), rgba(8,6,5,.7) 84%); }
+        background:radial-gradient(60% 42% at 50% 50%, rgba(8,6,5,.72), rgba(8,6,5,.34) 70%),
+          linear-gradient(180deg, rgba(8,6,5,.3), rgba(8,6,5,.5)); }
       /* 분할 */
       .in-half { position:absolute; top:0; bottom:0; width:50%;
         background-size:cover; background-position:center;
         transition: width .9s ease, opacity .9s ease, filter .9s ease;
-        display:flex; align-items:flex-end; justify-content:center; overflow:hidden; }
+        display:flex; align-items:center; justify-content:center; overflow:hidden; }
       .in-half--l { left:0; background-color:#14100c; background-image:url('/story/intro-smith.png'); }
       .in-half--r { right:0; background-color:#100f12; background-image:url('/story/intro-hero.png'); }
       .in-half::after { content:''; position:absolute; inset:0;
-        background:linear-gradient(180deg, rgba(8,6,5,.35), rgba(8,6,5,.86) 78%); }
+        background:radial-gradient(70% 45% at 50% 52%, rgba(8,6,5,.7), rgba(8,6,5,.3) 72%),
+          linear-gradient(180deg, rgba(8,6,5,.35), rgba(8,6,5,.6)); }
       .in-split { position:absolute; left:50%; top:0; bottom:0; width:2px; transform:translateX(-50%);
         background:linear-gradient(180deg, transparent, rgba(255,140,50,.5), transparent); z-index:2;
         transition:opacity .6s ease; }
@@ -132,19 +135,22 @@ export function openIntro(onDone: () => void): void {
       .is-fr .in-half--r { width:72%; z-index:3; }
       .is-fr .in-half--l { width:28%; opacity:.25; filter:brightness(.4); }
       .is-fl .in-split, .is-fr .in-split { opacity:0; }
-      .in-text { position:relative; z-index:3; max-width:82%; padding-bottom:9vh; text-align:center; }
-      .in-say { margin:0 0 10px; font-size:17px; line-height:1.7; color:#e8e3da;
-        text-shadow:0 2px 8px rgba(0,0,0,.9); }
-      .in-voice { margin:0 0 14px; font-family:var(--font-serif, serif); font-size:20px;
-        line-height:1.8; color:#d8c9a8; text-shadow:0 2px 10px rgba(0,0,0,.9); }
+      .in-text { position:relative; z-index:3; max-width:86%; text-align:center; }
+      .in-say { margin:0 0 16px; font-size:clamp(22px, 3.2vw, 34px); font-weight:600;
+        line-height:1.6; color:#f2ede4; letter-spacing:.01em;
+        text-shadow:0 3px 16px rgba(0,0,0,.95), 0 0 40px rgba(0,0,0,.8); }
+      .in-voice { margin:0 0 20px; font-family:var(--font-serif, serif);
+        font-size:clamp(24px, 3.6vw, 40px); line-height:1.7; color:#e7d5ad;
+        text-shadow:0 3px 18px rgba(0,0,0,.95), 0 0 44px rgba(255,140,50,.14); }
       .in-voice::before { content:'『'; color:#8a7f6d; }
       .in-voice::after { content:'』'; color:#8a7f6d; }
-      .in-era { font-family:var(--font-serif, serif); font-size:34px; letter-spacing:.3em;
-        text-indent:.3em; color:#d8c9a8; }
+      .in-era { font-family:var(--font-serif, serif); font-size:clamp(38px, 6vw, 64px);
+        letter-spacing:.3em; text-indent:.3em; color:#e7d5ad;
+        text-shadow:0 0 40px rgba(255,122,26,.25); }
       .in-center { position:absolute; inset:0; z-index:4; display:flex; flex-direction:column;
         align-items:center; justify-content:center; text-align:center; padding:0 24px; pointer-events:none; }
       .in-center button { pointer-events:auto; }
-      .in-endgap { height:26vh; }
+      .in-endgap { height:20vh; }
       .in-title { font-family:var(--font-serif, serif); font-size:76px; font-weight:700;
         color:#efe8db; margin:10px 0 4px; text-shadow:0 0 46px rgba(255,122,26,.3); }
       .in-tag { font-size:13px; color:#a89c88; letter-spacing:.08em; margin-bottom:20px; }

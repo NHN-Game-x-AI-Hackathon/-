@@ -1,5 +1,6 @@
 import type { Difficulty, PlayerProfile } from '@shared/types';
 import Phaser from 'phaser';
+import { audio } from '../audio/engine';
 import { api, flushPendingClears } from '../net/api';
 import { type PartyEvent, partyClient } from '../net/party';
 import { auth } from '../state/storage';
@@ -54,6 +55,7 @@ export class LobbyScene extends Phaser.Scene {
   }
 
   create(): void {
+    audio.playBgm('lobby'); // 화로가 조용히 숨 쉰다
     this.showLobby();
 
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.closeAll());
@@ -273,7 +275,10 @@ export class LobbyScene extends Phaser.Scene {
       .ranking(
         selection.kind,
         selection.kind === 'clear_time'
-          ? { episodeId: selection.episodeId as number, difficulty: selection.difficulty as Difficulty }
+          ? {
+              episodeId: selection.episodeId as number,
+              difficulty: selection.difficulty as Difficulty,
+            }
           : undefined,
       )
       .then((res) => updateRanking(selection, res.rows))

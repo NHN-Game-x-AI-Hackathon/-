@@ -1,9 +1,9 @@
 import type {
   AuthResponse,
+  Difficulty,
   ForgePreviewResponse,
   ForgeRequest,
   ForgeResponse,
-  Difficulty,
   MeResponse,
   RankingResponse,
   RunCompleteRequest,

@@ -48,6 +48,7 @@ import {
   ZERO_STATS,
 } from '@shared/types';
 import Phaser from 'phaser';
+import { audio } from '../audio/engine';
 import { type HitInfo, type SwingInfo, WeaponAttack } from '../combat/Attack';
 import {
   OptionRuntime,
@@ -75,6 +76,7 @@ import type { ItemView } from '../ui/components';
 import { MOCK_ARCHETYPES, MOCK_ITEMS } from '../ui/mockData';
 import { closeForge, forgeInventory, isForgeOpen, openForge } from '../ui/screens/Forge';
 import { closeInventory, openInventory } from '../ui/screens/Inventory';
+import { handleSoundSettingEvent, refreshSoundSettings, soundSettingsHtml } from '../ui/settings';
 
 // ── 스테이지 정의 (GDD §5.4) ──────────────────────
 // width 는 "몹 사이 간격 100~130px" 이 되도록 몹 수에서 역산한 값이다.
@@ -763,6 +765,7 @@ export class StageScene extends Phaser.Scene {
   private readonly onHit = (info: HitInfo): void => {
     this.fx.hitSpark(info.x, info.y, this.facing);
     this.fx.damageNumber(info.x, info.y - 20, info.damage, info.isCrit);
+    audio.sfx(info.killed ? 'kill' : info.isCrit ? 'crit' : 'hit');
     if (info.killed) this.fx.hitStop(70);
     else if (info.isCrit) this.fx.hitStop(50);
 
@@ -857,6 +860,9 @@ export class StageScene extends Phaser.Scene {
     });
     this.bindMobileControls();
 
+    // 보스방은 곡의 성격이 다르다 — 저음이 더 내려가고 망치가 두 배로 친다
+    audio.playBgm(this.isBossStage ? 'boss' : 'stage');
+
     // 도크 (4:2). 1인 모드는 닫힌 채 시작(예전처럼) — I/F 로 열고 닫는다.
     // 협동 용사는 상시 — 대장장이와 같은 화면 구성을 유지해야 한다.
     this.dockOpen = false;
@@ -927,6 +933,7 @@ export class StageScene extends Phaser.Scene {
       //   메뉴 오브젝트는 씬이 알아서 파괴한다. 플래그만 되돌린다.
       this.menuObjects = [];
       this.menuOpen = false;
+      this.closeSoundPanel();
       const ovEl = document.getElementById('ui-overlay');
       if (this.dockBlur) ovEl?.removeEventListener('click', this.dockBlur);
       this.dockBlur = null;
@@ -1193,6 +1200,7 @@ export class StageScene extends Phaser.Scene {
   }
 
   private closeMenu(): void {
+    this.closeSoundPanel();
     for (const o of this.menuObjects) o.destroy();
     this.menuObjects = [];
     if (this.menuOpen && this.mode === 'play') {
@@ -1227,6 +1235,37 @@ export class StageScene extends Phaser.Scene {
       partyClient.disconnect();
     }
     this.scene.start('Lobby', { nick: this.nick });
+  }
+
+  /** ESC → 설정의 사운드 패널. 캔버스 위에 뜨는 유일한 HTML 조각이다 */
+  private soundPanel: HTMLDivElement | null = null;
+
+  private openSoundPanel(): void {
+    this.closeSoundPanel();
+    const el = document.createElement('div');
+    el.id = 'stage-sound';
+    el.innerHTML = `<div class="stage-sound__box">
+      <div class="stage-sound__title">사운드</div>
+      ${soundSettingsHtml()}
+      <p class="stage-sound__note">조작 — ←→ 이동 · Space 점프 · J 공격 · K 대시<br/>
+        보이스 — 협동 채팅의 🎙 버튼 (기본 꺼짐)</p>
+    </div>`;
+    const on = (ev: Event): void => {
+      const t = ev.target;
+      if (!(t instanceof HTMLElement)) return;
+      if (handleSoundSettingEvent(t) !== null) refreshSoundSettings(el);
+    };
+    el.addEventListener('click', on);
+    el.addEventListener('input', on);
+    // 설정 패널 위에서 누른 키가 게임으로 새면 안 된다
+    el.addEventListener('keydown', (ev) => ev.stopPropagation());
+    document.body.appendChild(el);
+    this.soundPanel = el;
+  }
+
+  private closeSoundPanel(): void {
+    this.soundPanel?.remove();
+    this.soundPanel = null;
   }
 
   private drawMenu(page: 'main' | 'settings'): void {
@@ -1285,23 +1324,13 @@ export class StageScene extends Phaser.Scene {
         () => this.quitToLobby(),
       );
     } else {
-      const info = this.add
-        .text(
-          cx,
-          cy - 22,
-          '사운드 — 준비 중\n보이스 — 협동 채팅의 🎙 버튼 (기본 꺼짐)\n조작 — ←→ 이동 · Space 점프 · J 공격 · K 대시',
-          {
-            fontFamily: 'system-ui, "Malgun Gothic", sans-serif',
-            fontSize: '14px',
-            color: '#b3a896',
-            align: 'center',
-            lineSpacing: 10,
-          },
-        )
-        .setOrigin(0.5)
-        .setDepth(402);
-      this.menuObjects.push(info);
-      item(cy + 74, '← 뒤로', () => this.drawMenu('main'));
+      // 사운드는 슬라이더·스위치라 Phaser 텍스트로는 못 만든다 — HTML 조각을 띄운다.
+      // 로비 설정과 **같은 마크업**(ui/settings.ts)이라 두 화면이 어긋나지 않는다.
+      this.openSoundPanel();
+      item(cy + 118, '← 뒤로', () => {
+        this.closeSoundPanel();
+        this.drawMenu('main');
+      });
     }
 
     this.fadeInGroup(
@@ -1783,6 +1812,7 @@ export class StageScene extends Phaser.Scene {
     body.setVelocity((Math.random() - 0.5) * 120, -190);
     body.setBounce(0.32);
     this.fx.dropPop(x, y, TIER_COLOR[item.instance.tier]);
+    audio.sfx('drop');
   }
 
   private updateDrops(): void {
@@ -1807,6 +1837,7 @@ export class StageScene extends Phaser.Scene {
 
   private pickup(item: ItemView): void {
     this.collected.push(item);
+    audio.sfx('pickup');
     // 협동 — 주운 것은 대장장이의 화로로도 흘러간다 (기획 §7)
     if (this.coopPartner !== null) partyClient.sendDrop(item);
     this.refreshDock();
@@ -1852,6 +1883,7 @@ export class StageScene extends Phaser.Scene {
     this.invulnUntil = time + HIT_IFRAME_MS;
 
     hud.hurt(this.hp);
+    audio.sfx('hurt');
     this.fx.hitStop(45);
     this.fx.screenShake(7, 190);
     const away = sourceX <= this.player.x ? 1 : -1;
@@ -1891,6 +1923,7 @@ export class StageScene extends Phaser.Scene {
     if (kind === 'dead') {
       this.forgePrompt?.destroy();
       this.forgePrompt = null;
+      audio.sfx('death');
       this.showCard('dead', '쓰러졌다', [
         `${this.stage.name} · 처치 ${this.spawner.killCount} · 재료 ${this.materials}`,
         `경과 ${elapsed}`,
@@ -1907,6 +1940,7 @@ export class StageScene extends Phaser.Scene {
         elapsedMs: Date.now() - this.runStartedAt,
       });
 
+      audio.sfx('clear');
       this.showCard('complete', '에피소드 클리어', [
         `구역 ${this.stageClearCount}개 정리 · 재료 ${this.materials}개 확보`,
         `경과 ${elapsed}`,
