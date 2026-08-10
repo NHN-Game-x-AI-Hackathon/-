@@ -407,17 +407,23 @@ class AudioEngine {
 
     const t = ctx.currentTime;
     switch (name) {
+      // 타격은 고역만으로는 "닿았다"가 안 느껴진다. 저역 덩어리를 얇게 깔아 무게를 준다.
+      // 다만 전투 내내 울리는 소리라 서브는 항상 고역보다 작게 — 크게 하면 10분 만에 귀가 지친다.
       case 'hit':
         this.burst(t, 1400, 0.05, 0.18, 'bandpass');
         this.blip(t, 320, 180, 0.07, 0.12, 'square');
+        this.blip(t, 170, 85, 0.08, 0.1, 'sine');
         break;
       case 'crit':
         this.burst(t, 2600, 0.06, 0.26, 'bandpass');
         this.blip(t, 660, 300, 0.12, 0.2, 'square');
+        this.blip(t, 300, 70, 0.16, 0.17, 'sine'); // 치명타는 발밑이 꺼지는 느낌으로
+        this.burst(t + 0.05, 5200, 0.09, 0.12, 'highpass');
         break;
       case 'kill':
         this.blip(t, 180, 60, 0.22, 0.22, 'sawtooth');
         this.burst(t + 0.02, 900, 0.16, 0.18, 'lowpass');
+        this.blip(t + 0.01, 120, 45, 0.26, 0.15, 'sine');
         break;
       case 'hurt':
         this.blip(t, 220, 90, 0.24, 0.24, 'sawtooth');
@@ -434,18 +440,30 @@ class AudioEngine {
       case 'forge':
         this.anvilSfx(t);
         break;
+      // 벼리기 성공 = 이 게임의 정체성이 드러나는 순간. 담금질 치익 소리를 먼저 깔고
+      // 상승 화음을 얹는다. 소리만 듣고도 "뭔가 만들어졌다"를 알아야 한다.
       case 'success':
+        this.burst(t, 3800, 0.34, 0.1, 'highpass');
         for (const [i, hz] of [523.25, 659.25, 783.99].entries()) {
           this.blip(t + i * 0.09, hz, hz, 0.3, 0.13, 'triangle');
         }
+        this.blip(t + 0.27, 1046.5, 1046.5, 0.7, 0.11, 'triangle');
+        this.blip(t + 0.27, 130.81, 130.81, 0.7, 0.09, 'sine');
         break;
       case 'fail':
         this.blip(t, 300, 140, 0.4, 0.16, 'sawtooth');
         break;
+      // 구역을 깬 순간이 이 게임에서 가장 기분 좋아야 할 지점이다.
+      // 상승 아르페지오 뒤에 화음을 길게 남겨 여운을 만든다.
       case 'clear':
         for (const [i, hz] of [392, 523.25, 659.25, 783.99].entries()) {
           this.blip(t + i * 0.12, hz, hz, 0.45, 0.14, 'sine');
+          this.blip(t + i * 0.12, hz * 2, hz * 2, 0.3, 0.05, 'triangle');
         }
+        for (const hz of [523.25, 659.25, 783.99, 1046.5]) {
+          this.blip(t + 0.5, hz, hz, 1.1, 0.07, 'triangle');
+        }
+        this.burst(t + 0.48, 3200, 0.5, 0.06, 'highpass');
         break;
       case 'death':
         this.blip(t, 160, 55, 1.1, 0.2, 'sine');
