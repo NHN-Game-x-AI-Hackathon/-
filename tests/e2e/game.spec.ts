@@ -330,7 +330,7 @@ test.describe('N. 난이도 해금', () => {
       const r = await fetch('/api/run/complete', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ difficulty: 'easy', elapsedMs: 5 * 60 * 1000 }),
+        body: JSON.stringify({ episodeId: 1, difficulty: 'easy', elapsedMs: 5 * 60 * 1000 }),
       });
       return { status: r.status, body: await r.json() };
     });

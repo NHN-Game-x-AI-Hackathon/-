@@ -1,3 +1,4 @@
+import { audio } from '../../audio/engine';
 import { overlay } from '../Overlay';
 
 /**
@@ -92,6 +93,10 @@ const BEATS: Beat[] = [
 let timer: number | null = null;
 
 export function openIntro(onDone: () => void): void {
+  // 프롤로그가 무음이면 12장면이 슬라이드쇼처럼 보인다. 화로의 곡을 먼저 깐다 —
+  // 로비도 같은 곡이라 인트로가 끝나도 음악이 끊기지 않고 그대로 이어진다.
+  audio.playBgm('lobby');
+
   const finish = (): void => {
     if (timer !== null) clearTimeout(timer);
     timer = null;

@@ -165,8 +165,10 @@ test('[W2] 랭킹 화면이 열리고 내용이 그려진다', async ({ page }) 
 
   await page.evaluate(() => document.querySelector<HTMLElement>('[data-act="ranking"]')?.click());
 
-  // 패널 제목 + (순위 행 | 빈 상태 | 에러 안내) 중 하나는 반드시 그려져야 한다
-  await expect(page.getByText('최초 발견 랭킹')).toBeVisible({ timeout: 5000 });
+  // 랭킹은 2종(클리어타임·최초 발견) 탭이 됐다 — 어느 쪽이 기본이든 제목은 '랭킹'이다
+  await expect(page.locator('#ui-overlay .panel__title')).toContainText('랭킹', {
+    timeout: 5000,
+  });
   await page.waitForSelector('.lb-rank-row, .lb-rank-empty, .hint', { timeout: 5000 });
 
   // [뒤로]로 에피소드 화면 복귀
@@ -186,7 +188,7 @@ test('[S1] 상점 — 보석으로 주문서를 사고 서버 잔액이 실제�
       await fetch('/api/run/complete', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ difficulty: 'easy', elapsedMs: 5 * 60 * 1000 }),
+        body: JSON.stringify({ episodeId: 1, difficulty: 'easy', elapsedMs: 5 * 60 * 1000 }),
       });
     }
     const me = await (

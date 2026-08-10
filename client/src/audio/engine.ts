@@ -165,8 +165,8 @@ class AudioEngine {
   private startLoop(): void {
     if (this.timer !== null || !this.ctx) return;
     this.step = 0;
-    // 대장간의 박자 — 90 BPM 의 8분음표(≈333ms). 망치가 두 박마다 떨어진다
-    this.timer = window.setInterval(() => this.tick(), 333);
+    // 100 BPM 의 16분음표(150ms). 8분음표로는 리듬을 못 쪼개 곡이 늘어졌다
+    this.timer = window.setInterval(() => this.tick(), 150);
     this.drone();
   }
 
@@ -215,30 +215,112 @@ class AudioEngine {
     this.droneNodes = [];
   }
 
-  /** 8분음표 한 칸. 여기가 이 게임의 심장이다 */
+  /**
+   * 16분음표 한 칸. 여기가 이 게임의 심장이다.
+   *
+   * 패턴은 문자열 한 줄로 적는다 — 16칸이 한 마디다.
+   *   x 강타 · . 약타 · - 쉼
+   * 코드로 그린 그림에 팔레트가 있듯, 코드로 만든 곡에는 이 표가 팔레트다.
+   */
   private tick(): void {
     const ctx = this.ctx;
     if (!ctx || !this.bgmBus) return;
     const s = this.step++;
-    const bar = s % 16;
+    const i = s % 16;
+    const barNo = Math.floor(s / 16);
+    const sc = this.scene;
 
-    // 망치 — 대장간의 메트로놈. 전투에서는 더 자주 친다
-    const hammerAt =
-      this.scene === 'lobby'
-        ? bar === 0 || bar === 8
-        : bar % 4 === 0 || (this.scene === 'boss' && bar % 2 === 0);
-    if (hammerAt) this.anvil(this.scene === 'boss' ? 0.5 : 0.36);
+    // ── 리듬 ──
+    const kick =
+      sc === 'lobby' ? 'x---.---x---.---' : sc === 'boss' ? 'x--xx--xx-x-x--x' : 'x--x--x-x--x--x-';
+    const hat = sc === 'lobby' ? '--.---.---.---.-' : '..:...:...:...:.';
+    const anvilPat =
+      sc === 'lobby' ? '----x-------x---' : sc === 'boss' ? '--x---x---x-x-x-' : '----x-------x-x-';
 
-    // 동기(motif) — 반복되지만 자리가 조금씩 어긋난다. 지루해지지 않는 최소 장치
-    const noteAt = this.scene === 'lobby' ? bar === 2 || bar === 11 : bar % 3 === 1;
-    if (noteAt) {
-      const idx = (s * 5) % SCALE_HZ.length;
+    if (kick[i] === 'x') this.kick(sc === 'boss' ? 0.34 : 0.26);
+    if (hat[i] === '.' || hat[i] === ':') this.hat(hat[i] === ':' ? 0.05 : 0.03);
+    if (anvilPat[i] === 'x') this.anvil(sc === 'boss' ? 0.42 : 0.32);
+
+    // ── 베이스 — 두 마디 주기로 근음이 움직인다. 이게 있어야 '곡'이 된다 ──
+    const bassRoot = sc === 'boss' ? [55, 55, 61.74, 58.27] : [73.42, 73.42, 87.31, 82.41];
+    const root = bassRoot[barNo % bassRoot.length] ?? 73.42;
+    const bassPat = sc === 'lobby' ? 'x-------x-------' : 'x---x---x-x-x---';
+    if (bassPat[i] === 'x')
+      this.bass(root, sc === 'lobby' ? 0.5 : 0.28, sc === 'lobby' ? 0.1 : 0.14);
+
+    // ── 선율 — 단조 5음. 전투에서는 아르페지오로 달린다 ──
+    const leadPat =
+      sc === 'lobby' ? '--x-------x-----' : sc === 'boss' ? 'x-x-x-x-x-x-x-x-' : '--x---x---x---x-';
+    if (leadPat[i] === 'x') {
+      const idx = (s * 3 + barNo * 2) % SCALE_HZ.length;
       const hz = SCALE_HZ[idx] ?? 220;
-      this.tone(this.scene === 'boss' ? hz / 2 : hz, this.scene === 'lobby' ? 0.9 : 0.55, 0.055);
+      this.tone(
+        sc === 'boss' ? hz / 2 : hz,
+        sc === 'lobby' ? 0.9 : 0.3,
+        sc === 'lobby' ? 0.05 : 0.045,
+      );
     }
 
-    // 불씨 — 아주 가끔 스치는 노이즈. 공간을 만든다
-    if (bar === 6 || bar === 14) this.hiss(0.02);
+    // 불씨 — 공간을 만드는 숨구멍
+    if (i === 7 && barNo % 2 === 1) this.hiss(0.018);
+  }
+
+  /** 발치를 울리는 저역 — 곡의 추동력 */
+  private kick(vol: number): void {
+    const ctx = this.ctx;
+    const bus = this.bgmBus;
+    if (!ctx || !bus) return;
+    const t = ctx.currentTime;
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(150, t);
+    o.frequency.exponentialRampToValueAtTime(46, t + 0.11);
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.24);
+    o.connect(g).connect(bus);
+    o.start(t);
+    o.stop(t + 0.26);
+  }
+
+  /** 쇳가루가 스치는 하이햇 — 박을 쪼개 속도를 만든다 */
+  private hat(vol: number): void {
+    const ctx = this.ctx;
+    const bus = this.bgmBus;
+    if (!ctx || !bus || !this.noiseBuf) return;
+    const t = ctx.currentTime;
+    const n = ctx.createBufferSource();
+    const g = ctx.createGain();
+    const hp = ctx.createBiquadFilter();
+    n.buffer = this.noiseBuf;
+    hp.type = 'highpass';
+    hp.frequency.value = 7000;
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
+    n.connect(hp).connect(g).connect(bus);
+    n.start(t);
+    n.stop(t + 0.06);
+  }
+
+  /** 톱니 베이스 — 저역 드론과 달리 음정이 움직인다 */
+  private bass(hz: number, dur: number, vol: number): void {
+    const ctx = this.ctx;
+    const bus = this.bgmBus;
+    if (!ctx || !bus) return;
+    const t = ctx.currentTime;
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    const lp = ctx.createBiquadFilter();
+    o.type = 'sawtooth';
+    o.frequency.value = hz;
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(900, t);
+    lp.frequency.exponentialRampToValueAtTime(280, t + dur);
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(lp).connect(g).connect(bus);
+    o.start(t);
+    o.stop(t + dur + 0.05);
   }
 
   private anvil(vol: number): void {
